@@ -1,1 +1,41 @@
-.boucle/
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+!gradle/wrapper/gradle-wrapper.properties
+local.properties
+
+# Android
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.db
+*.db-shm
+*.db-wal
+captures/
+.cxx/
+
+# Signature : jamais dans le dépôt
+*.jks
+*.keystore
+keystore.properties
+
+# IDE
+.idea/
+*.iml
+.kotlin/
+
+# Documentation d'aide au développement : reste en local
+# Note J1 : docs/ reste volontairement suivi par git jusqu'à la publication (voir docs/ROADMAP.md).
+CLAUDE.md
+.claude/
+dev/
+
+# Système
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.hprof
