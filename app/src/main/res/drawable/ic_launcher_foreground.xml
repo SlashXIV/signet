@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dérivé de design/icon/signet-icon.svg (Variante B — livre ouvert en diptyque) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Couverture rigide lin lavande -->
+    <path
+        android:fillColor="#D8CCE2"
+        android:pathData="M34.5,38 H73.5 C75.157,38 76.5,39.343 76.5,41 V64.5 C76.5,66.157 75.157,67.5 73.5,67.5 H34.5 C32.843,67.5 31.5,66.157 31.5,64.5 V41 C31.5,39.343 32.843,38 34.5,38 Z" />
+    <!-- Page gauche blanc pur #FFFFFF -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,37.5 C34,35.8 35.4,34.5 37.2,34.5 H51 C52.8,34.5 54,35.8 54,37.6 V64.5 C52.5,63.4 50.6,62.8 48.2,62.8 H36.2 C35,62.8 34,61.8 34,60.6 Z" />
+    <!-- Page droite ombrée -->
+    <path
+        android:fillColor="#EFEAF4"
+        android:pathData="M54,37.6 C54,35.8 55.2,34.5 57,34.5 H70.8 C72.6,34.5 74,35.8 74,37.5 V60.6 C74,61.8 73,62.8 71.8,62.8 H59.8 C57.4,62.8 55.5,63.4 54,64.5 Z" />
+    <!-- Gouttière centrale -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,36.5 V64.5"
+        android:strokeAlpha="0.28"
+        android:strokeColor="#6B248C"
+        android:strokeWidth="1.3" />
+    <!-- Ruban signet vertical prune -->
+    <path
+        android:fillColor="#743496"
+        android:pathData="M61.5,33.5 H68.5 V56.5 L65,53.2 L61.5,56.5 Z" />
+    <!-- Fin filet horizontal signature en laiton clair -->
+    <path
+        android:fillColor="#DDD3BE"
+        android:pathData="M39.5,73 H68.5 C69.052,73 69.5,73.448 69.5,74 C69.5,74.552 69.052,75 68.5,75 H39.5 C38.948,75 38.5,74.552 38.5,74 C38.5,73.448 38.948,73 39.5,73 Z" />
+</vector>

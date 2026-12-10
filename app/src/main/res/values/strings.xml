@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="app_name">Signet</string>
+    <string name="home_subtitle">L’établi de lecture PDF, hors ligne</string>
+    <string name="home_open_pdf">Ouvrir un PDF</string>
+    <string name="home_recent_section">Lectures récentes</string>
+    <string name="home_empty_title">Aucun document ouvert</string>
+    <string name="home_empty_body">Ouvrez un PDF depuis le sélecteur ou directement depuis Cale. Votre page, votre zoom et votre position sont mémorisés sur cet appareil.</string>
+    <string name="home_offline_badge" formatted="false">100\u202F% hors ligne · Zéro permission réseau</string>
+    <string name="home_recent_meta">Page %1$d / %2$d · %3$d\u202F%%</string>
+    <string name="home_recent_missing">Ce fichier n’est plus accessible directement. Sélectionnez-le à nouveau.</string>
+
+    <string name="reader_back">Retour à l’accueil</string>
+    <string name="reader_page_theme">Thème de la page</string>
+    <string name="reader_settings">Réglages</string>
+    <string name="reader_prev_page">Page précédente</string>
+    <string name="reader_next_page">Page suivante</string>
+    <string name="reader_zoom_reset">Réinitialiser le zoom</string>
+    <string name="reader_folio">%1$d / %2$d</string>
+    <string name="reader_zoom_percent">%1$d\u202F%%</string>
+    <string name="reader_loading">Ouverture du cahier…</string>
+    <string name="reader_error_title">Impossible d’ouvrir ce PDF</string>
+    <string name="reader_error_password">Ce document est protégé par mot de passe. La saisie du mot de passe arrivera au prochain jalon.</string>
+    <string name="reader_error_generic">Le fichier semble endommagé ou inaccessible.</string>
+    <string name="reader_retry_open">Choisir un autre PDF</string>
+    <string name="reader_page_canvas_description" tools:ignore="PluralsCandidate">Page %1$d sur %2$d du document %3$s</string>
+
+    <string name="sheet_close">Fermer</string>
+    <string name="page_themes_title">Thème de la page</string>
+    <string name="page_themes_subtitle">Indépendant du thème clair ou sombre de l’interface.</string>
+    <string name="page_theme_original_title">Original pur</string>
+    <string name="page_theme_original_desc">Blanc #FFFFFF intact, sans filtre ni assombrissement.</string>
+    <string name="page_theme_paper_title">Papier</string>
+    <string name="page_theme_paper_desc">Teinte chaude de papier bouffant pour la lecture longue.</string>
+    <string name="page_theme_smart_dark_title">Sombre malin</string>
+    <string name="page_theme_smart_dark_desc">Inversion douce qui préserve la teinte des couleurs.</string>
+    <string name="page_theme_oled_title">Noir OLED</string>
+    <string name="page_theme_oled_desc">Fond noir absolu et encre douce sans traînage OLED.</string>
+
+    <string name="settings_title">Réglages</string>
+    <string name="settings_appearance_label">Apparence de l’atelier</string>
+    <string name="settings_theme_system">Système</string>
+    <string name="settings_theme_light">Clair</string>
+    <string name="settings_theme_dark">Sombre</string>
+    <string name="settings_ambiance_label">Ambiance de mouvement</string>
+    <string name="settings_ambiance_expressive">Expressive</string>
+    <string name="settings_ambiance_sober">Sobre</string>
+    <string name="settings_haptics_label">Retours tactiles</string>
+    <string name="settings_haptics_on">Activés</string>
+    <string name="settings_haptics_off">Désactivés</string>
+    <string name="settings_about_footer">Signet %1$s · Rendu PDFium par tuiles · Hors ligne</string>
+</resources>
