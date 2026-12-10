@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    Signet — proposition d’icône Variante A (« Cahier entrouvert de face »).
+
+    Grammaire de la famille (adaptée à la préférence objet illustré de Cale) :
+    un vrai cahier relié dessiné à la main (pas de lettre), un ruban signet
+    VERTICAL qui descend sur la page blanche, et un fin filet HORIZONTAL
+    d’accent dessous (x 38,5..69,5, y = 73, hauteur 2 — « un trait, pas un
+    bandeau »). Le ruban vertical et le filet horizontal sont clairement
+    séparés par un espace franc (y 66..73) afin de ne jamais se confondre.
+
+    Le détail : CAHIER ENTROUVERT À RUBAN VERTICAL. Couverture arrière en lin
+    lavande (#D8CCE2), feuillet supérieur blanc pur (#FFFFFF, rappel direct du
+    mode Original pur) marqué d’une rainure de reliure à gauche, ruban signet
+    vertical prune (#743496, 7,85:1 sur blanc) fendu en queue d’aronde qui part
+    du bord supérieur, et deux lignes d’établi fines en fond (#8439A6) qui
+    débordent volontairement hors du cercle sûr.
+
+    Canevas 108×108 (icône adaptative) ; seul le cercle central de diamètre 66
+    est garanti visible (rayon 33 autour de 54,54).
+    Zone d’exclusion (cahier + filet) : x 34..74, y 32..75.
+
+    Couches dérivées (à reporter dans app/src/main/res/drawable/ en J1) :
+      - ic_launcher_background : fond velours prune #6B248C + lignes #8439A6 ;
+      - ic_launcher_foreground : dos lin + page blanche + rainure + ruban
+        vertical prune + filet horizontal signature ;
+      - ic_launcher_monochrome : silhouette unifiée (voir signet-icon-monochrome.svg) ;
+      - avd_splash : descente du ruban vertical sur la page blanche.
+
+    Palette : fond velours prune #6B248C (ΔE 13,40 vs toute la famille), lignes
+    #8439A6, dos lin #D8CCE2, page #FFFFFF, ruban prune #743496, filet prune
+    lumineux #DF96EE.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
+  <defs>
+    <clipPath id="squircle-v1">
+      <path d="M54,0 C86,0 108,22 108,54 C108,86 86,108 54,108 C22,108 0,86 0,54 C0,22 22,0 54,0 Z"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#squircle-v1)">
+    <!-- Fond velours prune (ΔE >= 13,40 contre les 34 couleurs de la famille) -->
+    <rect width="108" height="108" fill="#6B248C"/>
+
+    <!-- Repères d’établi en fond (débordent volontairement hors du cercle sûr) -->
+    <path fill="none" stroke="#8439A6" stroke-width="1.5" d="M16,22 H92 M16,86 H92"/>
+
+    <!-- Dos / couverture arrière décalée en lin lavande -->
+    <rect x="35" y="34" width="34" height="33" rx="3" fill="#D8CCE2"/>
+
+    <!-- Feuillet blanc pur (#FFFFFF) décalé vers la droite -->
+    <rect x="39" y="32" width="34" height="33" rx="2.6" fill="#FFFFFF"/>
+
+    <!-- Rainure verticale de reliure cousue (gauche de la page) -->
+    <path fill="none" stroke="#6B248C" stroke-opacity="0.22" stroke-width="1.4" d="M44.5,33.5 V63.5"/>
+
+    <!-- Deux lignes typographiques suggérées (très discrètes) -->
+    <rect x="48.5" y="45" width="9" height="2" rx="1" fill="#6B248C" fill-opacity="0.24"/>
+    <rect x="48.5" y="50.5" width="12" height="2" rx="1" fill="#6B248C" fill-opacity="0.18"/>
+
+    <!-- Ruban signet VERTICAL prune profond avec pointe en queue d’aronde -->
+    <path fill="#743496" d="
+      M61.5,31.2 H68.5 V54.5 L65,51.2 L61.5,54.5 Z
+    "/>
+
+    <!-- Fin filet HORIZONTAL signature de la famille (bien séparé du ruban) -->
+    <rect x="38.5" y="73" width="31" height="2" rx="1" fill="#DF96EE"/>
+  </g>
+</svg>

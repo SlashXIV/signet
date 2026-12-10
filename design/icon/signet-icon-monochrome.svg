@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    Signet — couche monochrome (ic_launcher_monochrome, Android 13+ icônes à thème).
+    Basée sur la Variante A (« Cahier entrouvert de face ») : silhouette blanche
+    avec le dos en opacité atténuée (0,55), le ruban signet vertical découpé en
+    négatif dans la page blanche pour une lecture immédiate à 48 dp, et le fin
+    filet horizontal signature dessous (y = 73, hauteur 2).
+
+    Canevas 108×108 ; cercle sûr diamètre 66.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
+  <!-- Dos décalé à opacité réduite -->
+  <rect x="35" y="34" width="34" height="33" rx="3" fill="#FFFFFF" fill-opacity="0.45"/>
+
+  <!-- Page avant avec découpe en négatif du ruban signet vertical (evenodd) -->
+  <path fill="#FFFFFF" fill-rule="evenodd" d="
+    M41.6,32 H70.4 C71.8,32 73,33.2 73,34.6 V62.4 C73,63.8 71.8,65 70.4,65
+    H41.6 C40.2,65 39,63.8 39,62.4 V34.6 C39,33.2 40.2,32 41.6,32 Z
+    M61.5,32 V54.5 L65,51.2 L68.5,54.5 V32 Z
+  "/>
+
+  <!-- Fin filet horizontal signature -->
+  <rect x="38.5" y="73" width="31" height="2" rx="1" fill="#FFFFFF"/>
+</svg>
