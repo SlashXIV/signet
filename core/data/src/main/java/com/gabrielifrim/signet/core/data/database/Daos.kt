@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -45,4 +46,49 @@ interface BookmarkDao {
 
     @Query("DELETE FROM bookmark WHERE id = :id")
     suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface OpenTabDao {
+
+    @Query("SELECT * FROM open_tab ORDER BY sort_order ASC, opened_at_epoch_ms ASC")
+    fun observeTabs(): Flow<List<OpenTabEntity>>
+
+    @Query("SELECT * FROM open_tab ORDER BY sort_order ASC, opened_at_epoch_ms ASC")
+    suspend fun getAll(): List<OpenTabEntity>
+
+    @Query("SELECT COALESCE(MAX(sort_order), -1) FROM open_tab")
+    suspend fun maxSortOrder(): Int
+
+    @Query("SELECT * FROM open_tab WHERE document_key = :documentKey LIMIT 1")
+    suspend fun getByKey(documentKey: String): OpenTabEntity?
+
+    @Query("UPDATE open_tab SET is_active = 0")
+    suspend fun clearActive()
+
+    @Query("UPDATE open_tab SET is_active = 1 WHERE document_key = :documentKey")
+    suspend fun markActive(documentKey: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: OpenTabEntity)
+
+    @Query("DELETE FROM open_tab WHERE document_key = :documentKey")
+    suspend fun deleteByKey(documentKey: String)
+
+    @Transaction
+    suspend fun openOrActivate(documentKey: String, displayName: String, uriString: String, nowMs: Long) {
+        clearActive()
+        val existing = getByKey(documentKey)
+        val order = existing?.sortOrder ?: (maxSortOrder() + 1)
+        upsert(
+            OpenTabEntity(
+                documentKey = documentKey,
+                displayName = displayName,
+                uriString = uriString,
+                sortOrder = order,
+                isActive = true,
+                openedAtEpochMs = existing?.openedAtEpochMs ?: nowMs,
+            ),
+        )
+    }
 }

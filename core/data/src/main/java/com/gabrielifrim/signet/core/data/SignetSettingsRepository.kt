@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.gabrielifrim.signet.core.domain.AppThemeMode
@@ -30,6 +31,8 @@ data class SignetUserSettings(
     val keepScreenOn: Boolean = false,
     /** null = BRIGHTNESS_OVERRIDE_NONE (système) ; 0.05..1.0 = surcharge manuelle optionnelle. */
     val manualBrightness: Float? = null,
+    val preservePhotosInDark: Boolean = true,
+    val reflowFontScalePercent: Int = 100,
 )
 
 @Singleton
@@ -44,6 +47,8 @@ class SignetSettingsRepository @Inject constructor(
         val DEFAULT_SCROLL_MODE = stringPreferencesKey("default_scroll_mode")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
         val MANUAL_BRIGHTNESS = floatPreferencesKey("manual_brightness")
+        val PRESERVE_PHOTOS_IN_DARK = booleanPreferencesKey("preserve_photos_in_dark")
+        val REFLOW_FONT_SCALE = intPreferencesKey("reflow_font_scale")
     }
 
     val settingsFlow: Flow<SignetUserSettings> = context.signetSettingsDataStore.data.map { prefs ->
@@ -61,6 +66,8 @@ class SignetSettingsRepository @Inject constructor(
                 ?: ScrollMode.CONTINUOUS_VERTICAL,
             keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: false,
             manualBrightness = prefs[Keys.MANUAL_BRIGHTNESS]?.takeIf { it in 0.05f..1f },
+            preservePhotosInDark = prefs[Keys.PRESERVE_PHOTOS_IN_DARK] ?: true,
+            reflowFontScalePercent = (prefs[Keys.REFLOW_FONT_SCALE] ?: 100).coerceIn(80, 200),
         )
     }
 
@@ -96,5 +103,13 @@ class SignetSettingsRepository @Inject constructor(
                 prefs[Keys.MANUAL_BRIGHTNESS] = value.coerceIn(0.05f, 1f)
             }
         }
+    }
+
+    suspend fun setPreservePhotosInDark(enabled: Boolean) {
+        context.signetSettingsDataStore.edit { it[Keys.PRESERVE_PHOTOS_IN_DARK] = enabled }
+    }
+
+    suspend fun setReflowFontScalePercent(percent: Int) {
+        context.signetSettingsDataStore.edit { it[Keys.REFLOW_FONT_SCALE] = percent.coerceIn(80, 200) }
     }
 }

@@ -5,8 +5,12 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.gabrielifrim.signet.core.domain.BookmarkEntry
+import com.gabrielifrim.signet.core.domain.CropMargins
+import com.gabrielifrim.signet.core.domain.CropMode
+import com.gabrielifrim.signet.core.domain.OpenTabEntry
 import com.gabrielifrim.signet.core.domain.PageTheme
 import com.gabrielifrim.signet.core.domain.ReadingPosition
+import com.gabrielifrim.signet.core.domain.ScanEnhancement
 import com.gabrielifrim.signet.core.domain.ScrollMode
 
 /**
@@ -22,6 +26,8 @@ data class RecentDocumentEntity(
     val displayName: String,
     @ColumnInfo(name = "uri_string")
     val uriString: String,
+    @ColumnInfo(name = "is_uri_persistable", defaultValue = "1")
+    val isUriPersistable: Boolean = true,
     @ColumnInfo(name = "page_index")
     val pageIndex: Int,
     @ColumnInfo(name = "page_count")
@@ -38,36 +44,70 @@ data class RecentDocumentEntity(
     val scrollMode: String,
     @ColumnInfo(name = "auto_crop_enabled")
     val autoCropEnabled: Boolean,
+    @ColumnInfo(name = "crop_mode", defaultValue = "'NONE'")
+    val cropMode: String = CropMode.NONE.name,
+    @ColumnInfo(name = "manual_crop_left", defaultValue = "0.0")
+    val manualCropLeft: Float = 0f,
+    @ColumnInfo(name = "manual_crop_top", defaultValue = "0.0")
+    val manualCropTop: Float = 0f,
+    @ColumnInfo(name = "manual_crop_right", defaultValue = "0.0")
+    val manualCropRight: Float = 0f,
+    @ColumnInfo(name = "manual_crop_bottom", defaultValue = "0.0")
+    val manualCropBottom: Float = 0f,
     @ColumnInfo(name = "horizontal_lock_enabled")
     val horizontalLockEnabled: Boolean,
+    @ColumnInfo(name = "cover_page_alone", defaultValue = "1")
+    val coverPageAlone: Boolean = true,
+    @ColumnInfo(name = "contrast_gain", defaultValue = "1.0")
+    val contrastGain: Float = 1.0f,
+    @ColumnInfo(name = "gamma_value", defaultValue = "1.0")
+    val gammaValue: Float = 1.0f,
     @ColumnInfo(name = "is_favorite")
     val isFavorite: Boolean,
     @ColumnInfo(name = "last_opened_epoch_ms")
     val lastOpenedEpochMs: Long,
 ) {
-    fun toDomain(): ReadingPosition = ReadingPosition(
-        documentKey = documentKey,
-        displayName = displayName,
-        uriString = uriString,
-        pageIndex = pageIndex,
-        pageCount = pageCount,
-        zoomScale = zoomScale,
-        normalizedOffsetX = normalizedOffsetX,
-        normalizedOffsetY = normalizedOffsetY,
-        pageTheme = PageTheme.entries.firstOrNull { it.name == pageTheme } ?: PageTheme.ORIGINAL,
-        scrollMode = ScrollMode.entries.firstOrNull { it.name == scrollMode }
-            ?: ScrollMode.CONTINUOUS_VERTICAL,
-        autoCropEnabled = autoCropEnabled,
-        horizontalLockEnabled = horizontalLockEnabled,
-        isFavorite = isFavorite,
-        lastOpenedEpochMs = lastOpenedEpochMs,
-    )
+    fun toDomain(): ReadingPosition {
+        val parsedCropMode = CropMode.entries.firstOrNull { it.name == cropMode }
+            ?: if (autoCropEnabled) CropMode.AUTO_UNIFORM else CropMode.NONE
+        return ReadingPosition(
+            documentKey = documentKey,
+            displayName = displayName,
+            uriString = uriString,
+            isUriPersistable = isUriPersistable,
+            pageIndex = pageIndex,
+            pageCount = pageCount,
+            zoomScale = zoomScale,
+            normalizedOffsetX = normalizedOffsetX,
+            normalizedOffsetY = normalizedOffsetY,
+            pageTheme = PageTheme.entries.firstOrNull { it.name == pageTheme } ?: PageTheme.ORIGINAL,
+            scrollMode = ScrollMode.entries.firstOrNull { it.name == scrollMode }
+                ?: ScrollMode.CONTINUOUS_VERTICAL,
+            autoCropEnabled = parsedCropMode != CropMode.NONE,
+            cropMode = parsedCropMode,
+            manualCrop = CropMargins(
+                left = manualCropLeft,
+                top = manualCropTop,
+                right = manualCropRight,
+                bottom = manualCropBottom,
+            ),
+            horizontalLockEnabled = horizontalLockEnabled,
+            coverPageAlone = coverPageAlone,
+            scanEnhancement = ScanEnhancement(
+                contrast = contrastGain,
+                gamma = gammaValue,
+            ),
+            isFavorite = isFavorite,
+            lastOpenedEpochMs = lastOpenedEpochMs,
+        )
+    }
 
     companion object {
         fun fromDomain(pos: ReadingPosition): RecentDocumentEntity = RecentDocumentEntity(
             documentKey = pos.documentKey,
             displayName = pos.displayName,
             uriString = pos.uriString,
+            isUriPersistable = pos.isUriPersistable,
             pageIndex = pos.pageIndex,
             pageCount = pos.pageCount,
             zoomScale = pos.zoomScale,
@@ -75,8 +115,16 @@ data class RecentDocumentEntity(
             normalizedOffsetY = pos.normalizedOffsetY,
             pageTheme = pos.pageTheme.name,
             scrollMode = pos.scrollMode.name,
-            autoCropEnabled = pos.autoCropEnabled,
+            autoCropEnabled = pos.cropMode != CropMode.NONE || pos.autoCropEnabled,
+            cropMode = pos.cropMode.name,
+            manualCropLeft = pos.manualCrop.left,
+            manualCropTop = pos.manualCrop.top,
+            manualCropRight = pos.manualCrop.right,
+            manualCropBottom = pos.manualCrop.bottom,
             horizontalLockEnabled = pos.horizontalLockEnabled,
+            coverPageAlone = pos.coverPageAlone,
+            contrastGain = pos.scanEnhancement.contrast,
+            gammaValue = pos.scanEnhancement.gamma,
             isFavorite = pos.isFavorite,
             lastOpenedEpochMs = pos.lastOpenedEpochMs,
         )
@@ -109,5 +157,32 @@ data class BookmarkEntity(
         pageIndex = pageIndex,
         label = label,
         createdAtEpochMs = createdAtEpochMs,
+    )
+}
+
+/** Onglet de document ouvert persisté entre deux sessions (J3 multi-documents). */
+@Entity(tableName = "open_tab")
+data class OpenTabEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "document_key")
+    val documentKey: String,
+    @ColumnInfo(name = "display_name")
+    val displayName: String,
+    @ColumnInfo(name = "uri_string")
+    val uriString: String,
+    @ColumnInfo(name = "sort_order")
+    val sortOrder: Int,
+    @ColumnInfo(name = "is_active")
+    val isActive: Boolean,
+    @ColumnInfo(name = "opened_at_epoch_ms")
+    val openedAtEpochMs: Long,
+) {
+    fun toDomain(): OpenTabEntry = OpenTabEntry(
+        documentKey = documentKey,
+        displayName = displayName,
+        uriString = uriString,
+        sortOrder = sortOrder,
+        isActive = isActive,
+        openedAtEpochMs = openedAtEpochMs,
     )
 }

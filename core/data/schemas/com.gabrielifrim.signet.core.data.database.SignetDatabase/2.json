@@ -1,0 +1,274 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 2,
+    "identityHash": "e2c7ea33fac71435a618bd20c2dbc0ba",
+    "entities": [
+      {
+        "tableName": "recent_document",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`document_key` TEXT NOT NULL, `display_name` TEXT NOT NULL, `uri_string` TEXT NOT NULL, `is_uri_persistable` INTEGER NOT NULL DEFAULT 1, `page_index` INTEGER NOT NULL, `page_count` INTEGER NOT NULL, `zoom_scale` REAL NOT NULL, `normalized_offset_x` REAL NOT NULL, `normalized_offset_y` REAL NOT NULL, `page_theme` TEXT NOT NULL, `scroll_mode` TEXT NOT NULL, `auto_crop_enabled` INTEGER NOT NULL, `crop_mode` TEXT NOT NULL DEFAULT 'NONE', `manual_crop_left` REAL NOT NULL DEFAULT 0.0, `manual_crop_top` REAL NOT NULL DEFAULT 0.0, `manual_crop_right` REAL NOT NULL DEFAULT 0.0, `manual_crop_bottom` REAL NOT NULL DEFAULT 0.0, `horizontal_lock_enabled` INTEGER NOT NULL, `cover_page_alone` INTEGER NOT NULL DEFAULT 1, `contrast_gain` REAL NOT NULL DEFAULT 1.0, `gamma_value` REAL NOT NULL DEFAULT 1.0, `is_favorite` INTEGER NOT NULL, `last_opened_epoch_ms` INTEGER NOT NULL, PRIMARY KEY(`document_key`))",
+        "fields": [
+          {
+            "fieldPath": "documentKey",
+            "columnName": "document_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "displayName",
+            "columnName": "display_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "uriString",
+            "columnName": "uri_string",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isUriPersistable",
+            "columnName": "is_uri_persistable",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "pageIndex",
+            "columnName": "page_index",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pageCount",
+            "columnName": "page_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "zoomScale",
+            "columnName": "zoom_scale",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "normalizedOffsetX",
+            "columnName": "normalized_offset_x",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "normalizedOffsetY",
+            "columnName": "normalized_offset_y",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pageTheme",
+            "columnName": "page_theme",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "scrollMode",
+            "columnName": "scroll_mode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "autoCropEnabled",
+            "columnName": "auto_crop_enabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cropMode",
+            "columnName": "crop_mode",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'NONE'"
+          },
+          {
+            "fieldPath": "manualCropLeft",
+            "columnName": "manual_crop_left",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0.0"
+          },
+          {
+            "fieldPath": "manualCropTop",
+            "columnName": "manual_crop_top",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0.0"
+          },
+          {
+            "fieldPath": "manualCropRight",
+            "columnName": "manual_crop_right",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0.0"
+          },
+          {
+            "fieldPath": "manualCropBottom",
+            "columnName": "manual_crop_bottom",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0.0"
+          },
+          {
+            "fieldPath": "horizontalLockEnabled",
+            "columnName": "horizontal_lock_enabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "coverPageAlone",
+            "columnName": "cover_page_alone",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "contrastGain",
+            "columnName": "contrast_gain",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "1.0"
+          },
+          {
+            "fieldPath": "gammaValue",
+            "columnName": "gamma_value",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "1.0"
+          },
+          {
+            "fieldPath": "isFavorite",
+            "columnName": "is_favorite",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastOpenedEpochMs",
+            "columnName": "last_opened_epoch_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "document_key"
+          ]
+        }
+      },
+      {
+        "tableName": "bookmark",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `document_key` TEXT NOT NULL, `page_index` INTEGER NOT NULL, `label` TEXT NOT NULL, `created_at_epoch_ms` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "documentKey",
+            "columnName": "document_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pageIndex",
+            "columnName": "page_index",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "label",
+            "columnName": "label",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAtEpochMs",
+            "columnName": "created_at_epoch_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_bookmark_document_key_page_index",
+            "unique": true,
+            "columnNames": [
+              "document_key",
+              "page_index"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_bookmark_document_key_page_index` ON `${TABLE_NAME}` (`document_key`, `page_index`)"
+          }
+        ]
+      },
+      {
+        "tableName": "open_tab",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`document_key` TEXT NOT NULL, `display_name` TEXT NOT NULL, `uri_string` TEXT NOT NULL, `sort_order` INTEGER NOT NULL, `is_active` INTEGER NOT NULL, `opened_at_epoch_ms` INTEGER NOT NULL, PRIMARY KEY(`document_key`))",
+        "fields": [
+          {
+            "fieldPath": "documentKey",
+            "columnName": "document_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "displayName",
+            "columnName": "display_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "uriString",
+            "columnName": "uri_string",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sortOrder",
+            "columnName": "sort_order",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isActive",
+            "columnName": "is_active",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "openedAtEpochMs",
+            "columnName": "opened_at_epoch_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "document_key"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e2c7ea33fac71435a618bd20c2dbc0ba')"
+    ]
+  }
+}

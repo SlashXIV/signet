@@ -7,11 +7,13 @@ import androidx.room.RoomDatabase
     entities = [
         RecentDocumentEntity::class,
         BookmarkEntity::class,
+        OpenTabEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class SignetDatabase : RoomDatabase() {
     abstract fun recentDocumentDao(): RecentDocumentDao
     abstract fun bookmarkDao(): BookmarkDao
+    abstract fun openTabDao(): OpenTabDao
 }
