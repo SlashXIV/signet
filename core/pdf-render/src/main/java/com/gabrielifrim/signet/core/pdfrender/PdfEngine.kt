@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import com.gabrielifrim.signet.core.domain.CropMargins
+import com.gabrielifrim.signet.core.domain.EvenOddCropState
 import com.gabrielifrim.signet.core.domain.NormalizedRect
 import com.gabrielifrim.signet.core.domain.OutlineItem
 import com.gabrielifrim.signet.core.domain.PageSizePx
@@ -33,10 +34,11 @@ sealed interface PdfOpenResult {
     data class Error(val message: String, val cause: Throwable? = null) : PdfOpenResult
 }
 
-data class SearchProgress(
+/** Lot incrémental d'occurrences émises par la recherche plein texte en flux (sans recopie O(N²)). */
+data class SearchBatch(
     val scannedPages: Int,
     val totalPages: Int,
-    val matches: List<SearchMatch>,
+    val newMatches: List<SearchMatch>,
     val isComplete: Boolean,
 )
 
@@ -87,6 +89,9 @@ interface PdfDocumentSession : Closeable {
     /** Rectangles de texte normalisés [0..1] (utilisés par le double-tap colonne). */
     suspend fun getPageTextRects(pageIndex: Int): List<NormalizedRect>
 
+    /** Texte brut d'une page pour le mode Texte / Reflow (J3). */
+    suspend fun getPagePlainText(pageIndex: Int): String
+
     /** Sélectionne le mot ou segment de ligne sous le point normalisé ([normX], [normY]). */
     suspend fun selectTextAt(pageIndex: Int, normX: Float, normY: Float): TextSelection?
 
@@ -96,8 +101,20 @@ interface PdfDocumentSession : Closeable {
     /** Détecte les marges blanches d'une page pour l'auto-crop. */
     suspend fun detectCropMargins(pageIndex: Int): CropMargins
 
-    /** Recherche plein texte en flux, insensible à la casse et aux accents français. */
-    fun searchStreaming(query: String): Flow<SearchProgress>
+    /** Détecte les marges uniformes et pair/impair sur un échantillon autour de [referencePageIndex]. */
+    suspend fun detectEvenOddCropMargins(referencePageIndex: Int): EvenOddCropState
+
+    /**
+     * Détecte sans dépendance les régions photographiques d'une page sur son aperçu
+     * afin de les préserver en mode Sombre malin / Noir OLED (J3).
+     */
+    suspend fun detectPhotoRegions(pageIndex: Int): List<NormalizedRect>
+
+    /**
+     * Recherche plein texte en flux, insensible à la casse et aux accents français,
+     * en balayant à partir de [startPageIndex] puis en bouclant sur le début du document.
+     */
+    fun searchStreaming(query: String, startPageIndex: Int = 0): Flow<SearchBatch>
 }
 
 data class OpenedPdfSource(

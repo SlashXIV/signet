@@ -47,6 +47,9 @@ enum class SignetIconKind {
     Trash,
     Lock,
     ExternalLink,
+    Plus,
+    TextReflow,
+    DoublePage,
 }
 
 @Composable
@@ -307,6 +310,20 @@ fun SignetIcon(
                     lineTo(x(11f), y(7f))
                 }
                 drawPath(frame, color = tint, style = stroke)
+            }
+            SignetIconKind.Plus -> {
+                drawLine(tint, Offset(x(12f), y(5f)), Offset(x(12f), y(19f)), strokeWidth, StrokeCap.Round)
+                drawLine(tint, Offset(x(5f), y(12f)), Offset(x(19f), y(12f)), strokeWidth, StrokeCap.Round)
+            }
+            SignetIconKind.TextReflow -> {
+                drawLine(tint, Offset(x(4f), y(6f)), Offset(x(20f), y(6f)), strokeWidth, StrokeCap.Round)
+                drawLine(tint, Offset(x(4f), y(11f)), Offset(x(17f), y(11f)), strokeWidth, StrokeCap.Round)
+                drawLine(tint, Offset(x(4f), y(16f)), Offset(x(20f), y(16f)), strokeWidth, StrokeCap.Round)
+                drawLine(tint, Offset(x(4f), y(20.5f)), Offset(x(13f), y(20.5f)), strokeWidth, StrokeCap.Round)
+            }
+            SignetIconKind.DoublePage -> {
+                drawRoundRect(tint, Offset(x(3f), y(5f)), Size(x(8f), y(14f)), CornerRadius(x(1.5f), y(1.5f)), style = stroke)
+                drawRoundRect(tint, Offset(x(13f), y(5f)), Size(x(8f), y(14f)), CornerRadius(x(1.5f), y(1.5f)), style = stroke)
             }
         }
     }

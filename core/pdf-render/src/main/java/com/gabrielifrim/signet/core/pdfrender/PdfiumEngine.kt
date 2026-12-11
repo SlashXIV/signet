@@ -8,11 +8,14 @@ import android.graphics.RectF
 import android.os.ParcelFileDescriptor
 import com.gabrielifrim.signet.core.domain.AutoCropDetector
 import com.gabrielifrim.signet.core.domain.CropMargins
+import com.gabrielifrim.signet.core.domain.EvenOddCropState
 import com.gabrielifrim.signet.core.domain.FrenchTextNormalizer
 import com.gabrielifrim.signet.core.domain.NormalizedRect
 import com.gabrielifrim.signet.core.domain.OutlineItem
 import com.gabrielifrim.signet.core.domain.PageSizePx
 import com.gabrielifrim.signet.core.domain.PdfLinkInfo
+import com.gabrielifrim.signet.core.domain.PhotoRegionDetector
+import com.gabrielifrim.signet.core.domain.SearchBatchAccumulator
 import com.gabrielifrim.signet.core.domain.SearchMatch
 import com.gabrielifrim.signet.core.domain.TextSelection
 import com.gabrielifrim.signet.core.domain.TileCoord
@@ -112,11 +115,13 @@ private class PdfiumDocumentSession(
     private val primaryLock = Any()
     private val bgLock = Any()
 
-    // Petit cache de 3 pages ouvertes simultanément pour le défilement continu
-    private val openPages = LinkedHashMap<Int, PdfPage>(4, 0.75f, true)
-    private val sizeCache = HashMap<Long, PageSizePx>()
-    private val linksCache = ConcurrentHashMap<Int, List<PdfLinkInfo>>() // lue hors verrou
+    // Petit cache de 4 pages ouvertes simultanément pour le défilement continu et la double page
+    private val openPages = LinkedHashMap<Int, PdfPage>(6, 0.75f, true)
+    private val sizeCache = ConcurrentHashMap<Long, PageSizePx>()
+    private val linksCache = ConcurrentHashMap<Int, List<PdfLinkInfo>>()
     private val cropCache = ConcurrentHashMap<Int, CropMargins>()
+    private val photoRegionCache = ConcurrentHashMap<Int, List<NormalizedRect>>()
+    private val plainTextCache = ConcurrentHashMap<Int, String>()
     @Volatile
     private var cachedOutline: List<OutlineItem>? = null
 
@@ -193,11 +198,6 @@ private class PdfiumDocumentSession(
         return renderFullPage(pageIndex, targetWidthPx, targetHeightPx, renderAnnotations = true)
     }
 
-    /**
-     * Correction J2 : vérifie l'annulation AVANT d'entrer dans PDFium, puis exécute
-     * le rendu natif + la mise en cache dans [NonCancellable] afin qu'aucune tuile
-     * terminée ne soit jamais jetée ni orpheline en mémoire.
-     */
     override suspend fun renderTileIntoCache(
         coord: TileCoord,
         tileRect: TileRect,
@@ -300,6 +300,28 @@ private class PdfiumDocumentSession(
             }
         }
 
+    override suspend fun getPagePlainText(pageIndex: Int): String {
+        plainTextCache[pageIndex]?.let { return it }
+        return withContext(backgroundDispatcher) {
+            val doc = backgroundDocument ?: document
+            val lock = if (backgroundDocument != null) bgLock else primaryLock
+            synchronized(lock) {
+                if (closed.get()) return@withContext ""
+                plainTextCache[pageIndex]?.let { return@withContext it }
+                val safe = pageIndex.coerceIn(0, pageCount - 1)
+                val text = doc.openPage(safe)?.use { page ->
+                    page.openTextPage().use { textPage ->
+                        val count = textPage.textPageCountChars()
+                        if (count <= 0) "" else textPage.textPageGetText(0, count).orEmpty()
+                    }
+                }.orEmpty()
+                if (plainTextCache.size > 24) plainTextCache.clear()
+                plainTextCache[safe] = text
+                text
+            }
+        }
+    }
+
     override suspend fun selectTextAt(pageIndex: Int, normX: Float, normY: Float): TextSelection? =
         withContext(backgroundDispatcher) {
             val doc = backgroundDocument ?: document
@@ -330,7 +352,6 @@ private class PdfiumDocumentSession(
                         val fullText = textPage.textPageGetText(0, totalChars).orEmpty()
                         if (fullText.isEmpty() || hitIndex >= fullText.length) return@use null
 
-                        // Étend autour du point touché jusqu'aux bornes de la ligne/phrase (max 180 car.)
                         var start = hitIndex
                         while (start > 0 && fullText[start - 1] != '\n' && fullText[start - 1] != '\r' &&
                             (hitIndex - start) < 90
@@ -402,18 +423,58 @@ private class PdfiumDocumentSession(
         }
     }
 
-    override fun searchStreaming(query: String): Flow<SearchProgress> = flow {
+    override suspend fun detectEvenOddCropMargins(referencePageIndex: Int): EvenOddCropState {
+        val (oddPages, evenPages) = EvenOddCropState.pickSamplePages(
+            pageCount = pageCount,
+            referencePage = referencePageIndex,
+            maxSamplesPerParity = 3,
+        )
+        val oddSamples = oddPages.map { detectCropMargins(it) }
+        val evenSamples = evenPages.map { detectCropMargins(it) }
+        val oddMerged = EvenOddCropState.mergeConservative(oddSamples)
+        val evenMerged = EvenOddCropState.mergeConservative(evenSamples).let {
+            if (it.isActive) it else oddMerged
+        }
+        val uniformMerged = EvenOddCropState.mergeConservative(oddSamples + evenSamples)
+        return EvenOddCropState(
+            uniformMargins = uniformMerged,
+            oddMargins = oddMerged,
+            evenMargins = evenMerged,
+        )
+    }
+
+    override suspend fun detectPhotoRegions(pageIndex: Int): List<NormalizedRect> {
+        photoRegionCache[pageIndex]?.let { return it }
+        val size = getPageSizePx(pageIndex, dpi = 160)
+        val probeW = 180
+        val probeH = (probeW / size.aspectRatio).toInt().coerceIn(64, 360)
+        val bmp = renderThumbnail(pageIndex, probeW, probeH) ?: return emptyList()
+        return try {
+            val pixels = IntArray(bmp.width * bmp.height)
+            bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+            val regions = PhotoRegionDetector.detect(pixels, bmp.width, bmp.height)
+            photoRegionCache[pageIndex] = regions
+            regions
+        } finally {
+            bmp.recycle()
+        }
+    }
+
+    override fun searchStreaming(query: String, startPageIndex: Int): Flow<SearchBatch> = flow {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
-            emit(SearchProgress(0, pageCount, emptyList(), isComplete = true))
+            emit(SearchBatch(0, pageCount, emptyList(), isComplete = true))
             return@flow
         }
         val doc = backgroundDocument ?: document
         val lock = if (backgroundDocument != null) bgLock else primaryLock
-        val accumulated = ArrayList<SearchMatch>()
+        val order = SearchBatchAccumulator.pageScanOrder(pageCount, startPageIndex)
+        val pendingBatch = ArrayList<SearchMatch>(32)
+        var totalFoundSoFar = 0
 
-        for (p in 0 until pageCount) {
+        for (step in order.indices) {
             currentCoroutineContext().ensureActive()
+            val p = order[step]
             val pageMatches = synchronized(lock) {
                 if (closed.get()) return@synchronized emptyList()
                 doc.openPage(p)?.use { page ->
@@ -423,30 +484,35 @@ private class PdfiumDocumentSession(
                         val raw = textPage.textPageGetText(0, count).orEmpty()
                         val spans = FrenchTextNormalizer.findAllMatches(raw, trimmed)
                         if (spans.isEmpty()) return@use emptyList()
+                        // Ne calcule les rectangles natifs que tant que le plafond affiché n'est pas dépassé
+                        val needRects = totalFoundSoFar < SearchBatchAccumulator.DEFAULT_MAX_DISPLAYED + 64
                         spans.map { span ->
-                            val snip = FrenchTextNormalizer.extractSnippet(
-                                raw,
-                                span.originalStart,
-                                span.originalLength,
-                            )
-                            val rectCount = textPage.textPageCountRects(
-                                span.originalStart,
-                                span.originalLength,
-                            ).coerceAtMost(8)
-                            val rects = ArrayList<NormalizedRect>(rectCount)
-                            for (rIdx in 0 until rectCount) {
-                                val r = textPage.textPageGetRect(rIdx) ?: continue
-                                pdfRectToNormalized(page, r)?.let {
-                                    rects += it
+                            val snip = if (needRects) {
+                                FrenchTextNormalizer.extractSnippet(raw, span.originalStart, span.originalLength)
+                            } else {
+                                null
+                            }
+                            val rects = if (needRects) {
+                                val rectCount = textPage.textPageCountRects(
+                                    span.originalStart,
+                                    span.originalLength,
+                                ).coerceAtMost(8)
+                                val out = ArrayList<NormalizedRect>(rectCount)
+                                for (rIdx in 0 until rectCount) {
+                                    val r = textPage.textPageGetRect(rIdx) ?: continue
+                                    pdfRectToNormalized(page, r)?.let { out += it }
                                 }
+                                out
+                            } else {
+                                emptyList()
                             }
                             SearchMatch(
                                 pageIndex = p,
                                 startCharIndex = span.originalStart,
                                 length = span.originalLength,
-                                snippet = snip.text,
-                                matchStartInSnippet = snip.matchStart,
-                                matchLengthInSnippet = snip.matchLength,
+                                snippet = snip?.text.orEmpty(),
+                                matchStartInSnippet = snip?.matchStart ?: 0,
+                                matchLengthInSnippet = snip?.matchLength ?: 0,
                                 rects = rects,
                             )
                         }
@@ -455,15 +521,23 @@ private class PdfiumDocumentSession(
             }
 
             if (pageMatches.isNotEmpty()) {
-                accumulated.addAll(pageMatches)
+                totalFoundSoFar += pageMatches.size
+                pendingBatch.addAll(pageMatches)
             }
-            if (pageMatches.isNotEmpty() || (p + 1) % 12 == 0 || p == pageCount - 1) {
+
+            val scanned = step + 1
+            val isLast = scanned == order.size
+            val isFirstHit = totalFoundSoFar > 0 && totalFoundSoFar == pageMatches.size
+            val shouldFlush = isLast || isFirstHit || pendingBatch.size >= 24 || scanned % 16 == 0
+            if (shouldFlush) {
+                val delta = if (pendingBatch.isEmpty()) emptyList() else pendingBatch.toList()
+                pendingBatch.clear()
                 emit(
-                    SearchProgress(
-                        scannedPages = p + 1,
+                    SearchBatch(
+                        scannedPages = scanned,
                         totalPages = pageCount,
-                        matches = accumulated.toList(),
-                        isComplete = (p == pageCount - 1),
+                        newMatches = delta,
+                        isComplete = isLast,
                     ),
                 )
             }
