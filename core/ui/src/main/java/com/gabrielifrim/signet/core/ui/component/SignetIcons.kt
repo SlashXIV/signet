@@ -50,6 +50,9 @@ enum class SignetIconKind {
     Plus,
     TextReflow,
     DoublePage,
+    Tools,
+    Scissors,
+    ExportImage,
 }
 
 @Composable
@@ -324,6 +327,36 @@ fun SignetIcon(
             SignetIconKind.DoublePage -> {
                 drawRoundRect(tint, Offset(x(3f), y(5f)), Size(x(8f), y(14f)), CornerRadius(x(1.5f), y(1.5f)), style = stroke)
                 drawRoundRect(tint, Offset(x(13f), y(5f)), Size(x(8f), y(14f)), CornerRadius(x(1.5f), y(1.5f)), style = stroke)
+            }
+            SignetIconKind.Tools -> {
+                val p = Path().apply {
+                    moveTo(x(14.5f), y(4.5f))
+                    lineTo(x(19.5f), y(9.5f))
+                    lineTo(x(9.5f), y(19.5f))
+                    lineTo(x(4.5f), y(19.5f))
+                    lineTo(x(4.5f), y(14.5f))
+                    close()
+                }
+                drawPath(p, color = tint, style = stroke)
+                drawLine(tint, Offset(x(12f), y(7f)), Offset(x(17f), y(12f)), strokeWidth, StrokeCap.Round)
+            }
+            SignetIconKind.Scissors -> {
+                drawCircle(tint, radius = x(2.6f), center = Offset(x(6.5f), y(7.5f)), style = stroke)
+                drawCircle(tint, radius = x(2.6f), center = Offset(x(6.5f), y(16.5f)), style = stroke)
+                drawLine(tint, Offset(x(8.8f), y(8.8f)), Offset(x(19.5f), y(16.5f)), strokeWidth, StrokeCap.Round)
+                drawLine(tint, Offset(x(8.8f), y(15.2f)), Offset(x(19.5f), y(7.5f)), strokeWidth, StrokeCap.Round)
+            }
+            SignetIconKind.ExportImage -> {
+                drawRoundRect(tint, Offset(x(3.5f), y(4.5f)), Size(x(17f), y(15f)), CornerRadius(x(2f), y(2f)), style = stroke)
+                drawCircle(tint, radius = x(1.6f), center = Offset(x(8.5f), y(9.5f)))
+                val m = Path().apply {
+                    moveTo(x(5.5f), y(17.5f))
+                    lineTo(x(10.5f), y(12.5f))
+                    lineTo(x(13.5f), y(15.5f))
+                    lineTo(x(16.5f), y(11.5f))
+                    lineTo(x(19f), y(17.5f))
+                }
+                drawPath(m, color = tint, style = stroke)
             }
         }
     }

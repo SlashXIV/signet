@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
@@ -48,6 +49,7 @@ fun SignetPrimaryButton(
             .heightIn(min = SignetSpacing.minTouch)
             .clip(SignetShapes.chip)
             .background(p.accent)
+            .semantics(mergeDescendants = true) { contentDescription = label }
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = SignetSpacing.lg, vertical = SignetSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
@@ -78,6 +80,7 @@ fun SignetSecondaryButton(
             .clip(SignetShapes.chip)
             .background(p.surface)
             .border(1.dp, p.border, SignetShapes.chip)
+            .semantics(mergeDescendants = true) { contentDescription = label }
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = SignetSpacing.lg, vertical = SignetSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
@@ -135,7 +138,10 @@ fun SignetChoiceChip(
             .clip(SignetShapes.chip)
             .background(bg)
             .border(if (isSelected) 1.5.dp else 1.dp, borderColor, SignetShapes.chip)
-            .semantics { selected = isSelected }
+            .semantics(mergeDescendants = true) {
+                selected = isSelected
+                contentDescription = label
+            }
             .clickable(role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = SignetSpacing.md, vertical = SignetSpacing.sm),
         contentAlignment = Alignment.Center,
@@ -160,7 +166,9 @@ fun SignetBottomSheet(
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.45f))
             .semantics { contentDescription = closeDescription }
-            .clickable(role = Role.Button, onClick = onDismiss),
+            .clickable(role = Role.Button, onClick = onDismiss)
+            .statusBarsPadding()
+            .padding(top = SignetSpacing.xl),
         contentAlignment = Alignment.BottomCenter,
     ) {
         Column(
@@ -170,8 +178,7 @@ fun SignetBottomSheet(
                 .background(p.surface)
                 .border(1.dp, p.rule, SignetShapes.sheet)
                 .clickable(enabled = false, onClick = {})
-                .padding(horizontal = SignetSpacing.lg, vertical = SignetSpacing.md)
-                .verticalScroll(rememberScrollState()),
+                .padding(horizontal = SignetSpacing.lg, vertical = SignetSpacing.md),
         ) {
             Box(
                 modifier = Modifier
@@ -200,8 +207,14 @@ fun SignetBottomSheet(
                 )
             }
             Spacer(Modifier.height(SignetSpacing.sm))
-            content()
-            Spacer(Modifier.height(SignetSpacing.lg))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                content()
+                Spacer(Modifier.height(SignetSpacing.lg))
+            }
         }
     }
 }

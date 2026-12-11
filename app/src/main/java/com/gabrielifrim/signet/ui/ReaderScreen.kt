@@ -349,11 +349,12 @@ private fun ReaderReadyContent(
     var scrubbingPageIndex by remember { mutableStateOf<Int?>(null) }
     var scrubPreviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
+    val isLandscape = vpW > vpH && vpW > 0f
     val pageGapPx = 22f
-    val topBarClearancePx = if (openTabs.isNotEmpty()) {
-        (vpH * 0.14f).coerceIn(0f, 380f)
-    } else {
-        (vpH * 0.11f).coerceIn(0f, 310f)
+    val topBarClearancePx = when {
+        isLandscape -> (vpH * 0.16f).coerceIn(0f, 180f)
+        openTabs.isNotEmpty() -> (vpH * 0.14f).coerceIn(0f, 380f)
+        else -> (vpH * 0.11f).coerceIn(0f, 310f)
     }
     val currentPageSize = state.pageSizesPx.getOrElse(state.currentPageIndex) { PageSizePx(1280, 1810) }
 
@@ -1262,8 +1263,8 @@ private fun ReaderReadyContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .padding(horizontal = SignetSpacing.xs, vertical = SignetSpacing.xs),
+                            .heightIn(min = if (isLandscape) 48.dp else 56.dp)
+                            .padding(horizontal = SignetSpacing.xs, vertical = if (isLandscape) 2.dp else SignetSpacing.xs),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         SignetIconButton(
@@ -1273,16 +1274,22 @@ private fun ReaderReadyContent(
                         )
                         Column(
                             modifier = Modifier
-                                .weight(1f)
+                                .then(
+                                    if (isLandscape && openTabs.isNotEmpty()) {
+                                        Modifier.widthIn(max = 200.dp)
+                                    } else {
+                                        Modifier.weight(1f)
+                                    },
+                                )
                                 .heightIn(min = SignetSpacing.minTouch)
                                 .clip(SignetShapes.chip)
                                 .clickable(role = Role.Button, onClick = onOpenJumpToPage)
-                                .padding(horizontal = SignetSpacing.xs, vertical = 4.dp),
+                                .padding(horizontal = SignetSpacing.xs, vertical = 2.dp),
                             verticalArrangement = Arrangement.Center,
                         ) {
                             BasicText(
                                 text = state.displayName,
-                                style = t.title.copy(color = p.text),
+                                style = (if (isLandscape) t.action else t.title).copy(color = p.text),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1291,6 +1298,18 @@ private fun ReaderReadyContent(
                                 style = t.folio.copy(color = p.textSecondary),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (isLandscape && openTabs.isNotEmpty()) {
+                            OpenTabsInlineRow(
+                                tabs = openTabs,
+                                activeDocumentKey = state.documentKey,
+                                onSelectTab = onSelectTab,
+                                onCloseTab = onCloseTab,
+                                onAddTab = onOpenAnotherPdf,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = SignetSpacing.xs),
                             )
                         }
                         SignetIconButton(
@@ -1310,7 +1329,7 @@ private fun ReaderReadyContent(
                             onClick = onOpenSettings,
                         )
                     }
-                    if (openTabs.isNotEmpty()) {
+                    if (!isLandscape && openTabs.isNotEmpty()) {
                         OpenTabsStrip(
                             tabs = openTabs,
                             activeDocumentKey = state.documentKey,
@@ -1330,7 +1349,7 @@ private fun ReaderReadyContent(
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = if (state.barsVisible) 142.dp else 32.dp)
+                    .padding(bottom = if (state.barsVisible) (if (isLandscape) 64.dp else 142.dp) else 32.dp)
                     .navigationBarsPadding()
                     .clip(SignetShapes.card)
                     .background(p.surface)
@@ -1362,7 +1381,7 @@ private fun ReaderReadyContent(
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = SignetSpacing.md, bottom = if (state.barsVisible) 136.dp else 28.dp)
+                    .padding(end = SignetSpacing.md, bottom = if (state.barsVisible) (if (isLandscape) 62.dp else 136.dp) else 28.dp)
                     .navigationBarsPadding()
                     .heightIn(min = SignetSpacing.minTouch)
                     .clip(SignetShapes.chip)
@@ -1389,7 +1408,7 @@ private fun ReaderReadyContent(
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 148.dp)
+                    .padding(bottom = if (isLandscape) 64.dp else 148.dp)
                     .navigationBarsPadding()
                     .clip(SignetShapes.card)
                     .background(p.surface)
@@ -1436,6 +1455,7 @@ private fun ReaderReadyContent(
                 )
             } else {
                 ReaderBottomDock(
+                    isLandscape = isLandscape,
                     currentPageIndex = state.currentPageIndex,
                     pageCount = state.pageCount,
                     cropActive = state.isCropActive,
@@ -1475,13 +1495,32 @@ private fun OpenTabsStrip(
     onAddTab: () -> Unit,
 ) {
     val p = SignetTheme.palette
-    val t = SignetTheme.type
     Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(p.rule))
-    Row(
+    OpenTabsInlineRow(
+        tabs = tabs,
+        activeDocumentKey = activeDocumentKey,
+        onSelectTab = onSelectTab,
+        onCloseTab = onCloseTab,
+        onAddTab = onAddTab,
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
             .padding(horizontal = SignetSpacing.xs, vertical = 4.dp),
+    )
+}
+
+@Composable
+private fun OpenTabsInlineRow(
+    tabs: List<OpenTabEntry>,
+    activeDocumentKey: String,
+    onSelectTab: (String) -> Unit,
+    onCloseTab: (String) -> Unit,
+    onAddTab: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = SignetTheme.palette
+    val t = SignetTheme.type
+    Row(
+        modifier = modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(SignetSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1752,6 +1791,7 @@ private fun DrawScope.drawNormalizedHighlight(
 
 @Composable
 private fun ReaderBottomDock(
+    isLandscape: Boolean,
     currentPageIndex: Int,
     pageCount: Int,
     cropActive: Boolean,
@@ -1787,129 +1827,226 @@ private fun ReaderBottomDock(
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(p.rule))
 
         val scrubberDesc = stringResource(R.string.reader_scrubber_description)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = SignetSpacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(SignetSpacing.sm),
-        ) {
-            BasicText(
-                text = stringResource(R.string.outline_page_num, displayPageIndex + 1),
-                style = t.folio.copy(color = p.accent),
-            )
-            Canvas(
+        if (isLandscape) {
+            // Mode paysage compact : barre rapide et 6 outils sur une seule ligne (>= 60 % pour la page)
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .height(SignetSpacing.minTouch)
-                    .semantics { contentDescription = scrubberDesc }
-                    .pointerInput(pageCount) {
-                        detectTapGestures { pos ->
-                            val f = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            val target = (f * (pageCount - 1).coerceAtLeast(0)).roundToInt()
-                            onScrubCommit(target)
-                        }
-                    }
-                    .pointerInput(pageCount) {
-                        detectHorizontalDragGestures(
-                            onDragEnd = {
-                                val f = dragFraction ?: return@detectHorizontalDragGestures
-                                val target = (f * (pageCount - 1).coerceAtLeast(0)).roundToInt()
-                                dragFraction = null
-                                onScrubCommit(target)
-                            },
-                            onDragCancel = { dragFraction = null },
-                        ) { change, _ ->
-                            val f = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            dragFraction = f
-                            val target = (f * (pageCount - 1).coerceAtLeast(0)).roundToInt()
-                            onScrubPreview(target)
-                        }
-                    },
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = SignetSpacing.sm, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(SignetSpacing.xs),
             ) {
-                val cy = size.height / 2f
-                val trackH = 5.dp.toPx()
-                drawRoundRect(
-                    color = p.rule,
-                    topLeft = Offset(0f, cy - trackH / 2f),
-                    size = Size(size.width, trackH),
-                    cornerRadius = CornerRadius(trackH / 2f, trackH / 2f),
+                BasicText(
+                    text = stringResource(R.string.outline_page_num, displayPageIndex + 1),
+                    style = t.folio.copy(color = p.accent),
                 )
-                val fillW = size.width * progress.coerceIn(0f, 1f)
-                drawRoundRect(
-                    color = p.accent,
-                    topLeft = Offset(0f, cy - trackH / 2f),
-                    size = Size(fillW, trackH),
-                    cornerRadius = CornerRadius(trackH / 2f, trackH / 2f),
+                ScrubberCanvas(
+                    pageCount = pageCount,
+                    progress = progress,
+                    description = scrubberDesc,
+                    onDragFractionChange = { f -> dragFraction = f },
+                    onScrubPreview = onScrubPreview,
+                    onScrubCommit = { idx ->
+                        dragFraction = null
+                        onScrubCommit(idx)
+                    },
+                    modifier = Modifier.weight(1f),
                 )
-                val thumbR = 9.dp.toPx()
-                drawCircle(
-                    color = p.accent,
-                    radius = thumbR,
-                    center = Offset(fillW.coerceIn(thumbR, (size.width - thumbR).coerceAtLeast(thumbR)), cy),
+                BasicText(
+                    text = stringResource(R.string.outline_page_num, pageCount),
+                    style = t.folio.copy(color = p.textSecondary),
+                )
+                Spacer(Modifier.width(SignetSpacing.xs))
+                SignetIconButton(
+                    icon = SignetIconKind.Outline,
+                    description = stringResource(R.string.reader_outline),
+                    onClick = onOpenOutline,
+                )
+                SignetIconButton(
+                    icon = SignetIconKind.PagesGrid,
+                    description = stringResource(R.string.reader_pages),
+                    onClick = onOpenThumbnails,
+                )
+                SignetIconButton(
+                    icon = SignetIconKind.CropMargins,
+                    description = stringResource(R.string.reader_crop_desc),
+                    active = cropActive,
+                    onClick = onOpenCropSheet,
+                )
+                SignetIconButton(
+                    icon = SignetIconKind.AxisLock,
+                    description = stringResource(R.string.reader_axis_lock_desc),
+                    active = horizontalLockEnabled,
+                    onClick = onToggleHorizontalLock,
+                )
+                SignetIconButton(
+                    icon = SignetIconKind.TextReflow,
+                    description = stringResource(R.string.reader_reflow_desc),
+                    active = reflowEnabled,
+                    onClick = onToggleReflow,
+                )
+                SignetIconButton(
+                    icon = SignetIconKind.PageTheme,
+                    description = stringResource(R.string.reader_page_theme_desc),
+                    onClick = onOpenPageThemes,
                 )
             }
-            BasicText(
-                text = stringResource(R.string.outline_page_num, pageCount),
-                style = t.folio.copy(color = p.textSecondary),
-            )
-        }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = SignetSpacing.md),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(SignetSpacing.sm),
+            ) {
+                BasicText(
+                    text = stringResource(R.string.outline_page_num, displayPageIndex + 1),
+                    style = t.folio.copy(color = p.accent),
+                )
+                ScrubberCanvas(
+                    pageCount = pageCount,
+                    progress = progress,
+                    description = scrubberDesc,
+                    onDragFractionChange = { f -> dragFraction = f },
+                    onScrubPreview = onScrubPreview,
+                    onScrubCommit = { idx ->
+                        dragFraction = null
+                        onScrubCommit(idx)
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                BasicText(
+                    text = stringResource(R.string.outline_page_num, pageCount),
+                    style = t.folio.copy(color = p.textSecondary),
+                )
+            }
 
-        // Rangée d'outils : Sommaire, Pages, Marges, Axe, Texte (Reflow), Thème
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = SignetSpacing.xs, vertical = SignetSpacing.xs),
-            horizontalArrangement = Arrangement.spacedBy(SignetSpacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            DockToolButton(
-                icon = SignetIconKind.Outline,
-                label = stringResource(R.string.reader_outline),
-                description = stringResource(R.string.reader_outline),
-                active = false,
-                onClick = onOpenOutline,
-            )
-            DockToolButton(
-                icon = SignetIconKind.PagesGrid,
-                label = stringResource(R.string.reader_pages),
-                description = stringResource(R.string.reader_pages),
-                active = false,
-                onClick = onOpenThumbnails,
-            )
-            DockToolButton(
-                icon = SignetIconKind.CropMargins,
-                label = stringResource(R.string.reader_crop),
-                description = stringResource(R.string.reader_crop_desc),
-                active = cropActive,
-                useSecondaryAccent = true,
-                onClick = onOpenCropSheet,
-            )
-            DockToolButton(
-                icon = SignetIconKind.AxisLock,
-                label = stringResource(R.string.reader_axis_lock),
-                description = stringResource(R.string.reader_axis_lock_desc),
-                active = horizontalLockEnabled,
-                useSecondaryAccent = true,
-                onClick = onToggleHorizontalLock,
-            )
-            DockToolButton(
-                icon = SignetIconKind.TextReflow,
-                label = stringResource(R.string.reader_reflow),
-                description = stringResource(R.string.reader_reflow_desc),
-                active = reflowEnabled,
-                useSecondaryAccent = true,
-                onClick = onToggleReflow,
-            )
-            DockToolButton(
-                icon = SignetIconKind.PageTheme,
-                label = stringResource(R.string.reader_page_theme),
-                description = stringResource(R.string.reader_page_theme_desc),
-                active = false,
-                onClick = onOpenPageThemes,
-            )
+            // 6 outils visibles à police 1,0 en portrait ; défilement visible (bord coupé) à 2,0
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = SignetSpacing.xs, vertical = SignetSpacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DockToolButton(
+                    icon = SignetIconKind.Outline,
+                    label = stringResource(R.string.reader_outline),
+                    description = stringResource(R.string.reader_outline),
+                    active = false,
+                    onClick = onOpenOutline,
+                )
+                DockToolButton(
+                    icon = SignetIconKind.PagesGrid,
+                    label = stringResource(R.string.reader_pages),
+                    description = stringResource(R.string.reader_pages),
+                    active = false,
+                    onClick = onOpenThumbnails,
+                )
+                DockToolButton(
+                    icon = SignetIconKind.CropMargins,
+                    label = stringResource(R.string.reader_crop),
+                    description = stringResource(R.string.reader_crop_desc),
+                    active = cropActive,
+                    useSecondaryAccent = true,
+                    onClick = onOpenCropSheet,
+                )
+                DockToolButton(
+                    icon = SignetIconKind.AxisLock,
+                    label = stringResource(R.string.reader_axis_lock),
+                    description = stringResource(R.string.reader_axis_lock_desc),
+                    active = horizontalLockEnabled,
+                    useSecondaryAccent = true,
+                    onClick = onToggleHorizontalLock,
+                )
+                DockToolButton(
+                    icon = SignetIconKind.TextReflow,
+                    label = stringResource(R.string.reader_reflow),
+                    description = stringResource(R.string.reader_reflow_desc),
+                    active = reflowEnabled,
+                    useSecondaryAccent = true,
+                    onClick = onToggleReflow,
+                )
+                DockToolButton(
+                    icon = SignetIconKind.PageTheme,
+                    label = stringResource(R.string.reader_page_theme),
+                    description = stringResource(R.string.reader_page_theme_desc),
+                    active = false,
+                    onClick = onOpenPageThemes,
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun ScrubberCanvas(
+    pageCount: Int,
+    progress: Float,
+    description: String,
+    onDragFractionChange: (Float?) -> Unit,
+    onScrubPreview: (Int) -> Unit,
+    onScrubCommit: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = SignetTheme.palette
+    var lastFraction by remember { mutableStateOf<Float?>(null) }
+    Canvas(
+        modifier = modifier
+            .height(SignetSpacing.minTouch)
+            .semantics { contentDescription = description }
+            .pointerInput(pageCount) {
+                detectTapGestures { pos ->
+                    val f = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val target = (f * (pageCount - 1).coerceAtLeast(0)).roundToInt()
+                    onScrubCommit(target)
+                }
+            }
+            .pointerInput(pageCount) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        val f = lastFraction ?: return@detectHorizontalDragGestures
+                        val target = (f * (pageCount - 1).coerceAtLeast(0)).roundToInt()
+                        lastFraction = null
+                        onDragFractionChange(null)
+                        onScrubCommit(target)
+                    },
+                    onDragCancel = {
+                        lastFraction = null
+                        onDragFractionChange(null)
+                    },
+                ) { change, _ ->
+                    val f = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    lastFraction = f
+                    onDragFractionChange(f)
+                    val target = (f * (pageCount - 1).coerceAtLeast(0)).roundToInt()
+                    onScrubPreview(target)
+                }
+            },
+    ) {
+        val cy = size.height / 2f
+        val trackH = 5.dp.toPx()
+        drawRoundRect(
+            color = p.rule,
+            topLeft = Offset(0f, cy - trackH / 2f),
+            size = Size(size.width, trackH),
+            cornerRadius = CornerRadius(trackH / 2f, trackH / 2f),
+        )
+        val fillW = size.width * progress.coerceIn(0f, 1f)
+        drawRoundRect(
+            color = p.accent,
+            topLeft = Offset(0f, cy - trackH / 2f),
+            size = Size(fillW, trackH),
+            cornerRadius = CornerRadius(trackH / 2f, trackH / 2f),
+        )
+        val thumbR = 9.dp.toPx()
+        drawCircle(
+            color = p.accent,
+            radius = thumbR,
+            center = Offset(fillW.coerceIn(thumbR, (size.width - thumbR).coerceAtLeast(thumbR)), cy),
+        )
     }
 }
 
@@ -1937,12 +2074,12 @@ private fun DockToolButton(
     }
     Column(
         modifier = modifier
-            .sizeIn(minWidth = 76.dp, minHeight = SignetSpacing.minTouch)
+            .sizeIn(minWidth = 58.dp, minHeight = SignetSpacing.minTouch)
             .clip(SignetShapes.chip)
             .background(bg)
-            .semantics { contentDescription = description }
+            .semantics(mergeDescendants = true) { contentDescription = description }
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = 6.dp, horizontal = 8.dp),
+            .padding(vertical = 6.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

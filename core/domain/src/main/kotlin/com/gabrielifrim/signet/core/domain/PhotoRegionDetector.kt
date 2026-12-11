@@ -9,9 +9,14 @@ import kotlin.math.min
  * photos en mode Sombre malin / Noir OLED, `pdfiumandroid:2.0.3` n'exposant pas
  * `FPDFPage_GetObject`).
  *
- * Principe : découpe l'aperçu en grille de cellules, repère les cellules denses en
- * pixels colorés ou demi-teintes continus (absents du texte noir sur fond blanc),
- * puis fusionne les composantes connexes en rectangles normalisés [0..1].
+ * Principe :
+ * 1. Découpe l'aperçu en grille 20 × 28 pour localiser les cœurs photographiques
+ *    (composantes connexes denses en pixels colorés/demi-teintes).
+ * 2. Rétrécit d'abord tout bord ne contenant pas de pixels photographiques (supprime
+ *    marges blanches et légendes textuelles noires).
+ * 3. Étend ensuite bord par bord jusqu'au vrai contour de la photographie (pour
+ *    rattraper une bande de bord qui chevauchait une frontière de cellule), sans
+ *    jamais absorber le texte voisin ni la page blanche.
  */
 object PhotoRegionDetector {
 
@@ -49,15 +54,13 @@ object PhotoRegionDetector {
                         val chroma = maxC - minC
                         val luma = (299 * r + 587 * g + 114 * b) / 1000
                         total++
-                        if (chroma >= 26 && luma in 18..244) colorful++
+                        if (chroma >= 24 && luma in 16..244) colorful++
                         if (luma in 35..220) midtone++
                     }
                 }
                 if (total > 0) {
                     val colorRatio = colorful.toFloat() / total
                     val midRatio = midtone.toFloat() / total
-                    // Une photo/illustration remplit sa cellule de teintes ou de demi-teintes continues
-                    // (à la différence d'un texte noir sur blanc ou d'un simple filet coloré)
                     if (colorRatio >= 0.45f || (midRatio >= 0.68f && colorRatio >= 0.12f)) {
                         cellActive[gr * gridCols + gc] = true
                     }
@@ -69,6 +72,9 @@ object PhotoRegionDetector {
         val visited = BooleanArray(gridCols * gridRows)
         val queue = IntArray(gridCols * gridRows)
         val regions = ArrayList<NormalizedRect>()
+
+        val maxExpandX = (width / gridCols) + 4
+        val maxExpandY = (height / gridRows) + 4
 
         for (start in cellActive.indices) {
             if (!cellActive[start] || visited[start]) continue
@@ -107,47 +113,94 @@ object PhotoRegionDetector {
                 }
             }
 
-            val rawLeft = (minC * width) / gridCols
-            val rawRight = (((maxC + 1) * width) / gridCols).coerceAtMost(width)
-            val rawTop = (minR * height) / gridRows
-            val rawBottom = (((maxR + 1) * height) / gridRows).coerceAtMost(height)
+            if (count < 4) continue
 
-            // Affine les bords au pixel exact pour éviter tout liseré blanc autour de la photo
-            var tightLeft = rawRight
-            var tightRight = rawLeft
-            var tightTop = rawBottom
-            var tightBottom = rawTop
-            for (py in rawTop until rawBottom) {
-                val rowOff = py * width
-                for (px in rawLeft until rawRight) {
-                    val argb = argbPixels[rowOff + px]
-                    val r = (argb ushr 16) and 0xFF
-                    val g = (argb ushr 8) and 0xFF
-                    val b = argb and 0xFF
-                    val maxCh = maxOf(r, g, b)
-                    val minCh = minOf(r, g, b)
-                    if (maxCh - minCh >= 22 || maxCh < 238) {
-                        if (px < tightLeft) tightLeft = px
-                        if (px > tightRight) tightRight = px
-                        if (py < tightTop) tightTop = py
-                        if (py > tightBottom) tightBottom = py
-                    }
-                }
+            // Boîte initiale [left..right, top..bottom] en indices de pixels inclusifs
+            var left = (minC * width) / gridCols
+            var right = (((maxC + 1) * width) / gridCols - 1).coerceIn(left, width - 1)
+            var top = (minR * height) / gridRows
+            var bottom = (((maxR + 1) * height) / gridRows - 1).coerceIn(top, height - 1)
+
+            // Phase 1 : rétrécit les marges blanches ou le texte noir éventuellement inclus
+            while (top < bottom && rowPhotoRatio(argbPixels, width, top, left, right) < 0.25f) top++
+            while (bottom > top && rowPhotoRatio(argbPixels, width, bottom, left, right) < 0.25f) bottom--
+            while (left < right && colPhotoRatio(argbPixels, width, left, top, bottom) < 0.25f) left++
+            while (right > left && colPhotoRatio(argbPixels, width, right, top, bottom) < 0.25f) right--
+
+            if (right <= left || bottom <= top) continue
+
+            // Phase 2 : étend chaque bord jusqu'à la vraie frontière de la photo (rattrape les cellules partielles)
+            var expanded = 0
+            while (left > 0 && expanded < maxExpandX &&
+                colPhotoRatio(argbPixels, width, left - 1, top, bottom) >= 0.25f
+            ) {
+                left--
+                expanded++
             }
-            if (tightRight <= tightLeft || tightBottom <= tightTop) continue
+            expanded = 0
+            while (right < width - 1 && expanded < maxExpandX &&
+                colPhotoRatio(argbPixels, width, right + 1, top, bottom) >= 0.25f
+            ) {
+                right++
+                expanded++
+            }
+            expanded = 0
+            while (top > 0 && expanded < maxExpandY &&
+                rowPhotoRatio(argbPixels, width, top - 1, left, right) >= 0.25f
+            ) {
+                top--
+                expanded++
+            }
+            expanded = 0
+            while (bottom < height - 1 && expanded < maxExpandY &&
+                rowPhotoRatio(argbPixels, width, bottom + 1, left, right) >= 0.25f
+            ) {
+                bottom++
+                expanded++
+            }
 
             val rect = NormalizedRect(
-                left = tightLeft.toFloat() / width,
-                top = tightTop.toFloat() / height,
-                right = (tightRight + 1).toFloat() / width,
-                bottom = (tightBottom + 1).toFloat() / height,
+                left = left.toFloat() / width,
+                top = top.toFloat() / height,
+                right = (right + 1).toFloat() / width,
+                bottom = (bottom + 1).toFloat() / height,
             )
             val area = rect.width * rect.height
-            // Exclut les micro-taches isolées (< 3,5 % de la page) et une page entièrement teintée (> 88 %)
-            if (count >= 4 && area >= minRegionAreaFraction && area <= 0.88f) {
+            if (area >= minRegionAreaFraction && area <= 0.88f) {
                 regions += rect
             }
         }
         return regions
+    }
+
+    /** Pixel coloré ou demi-teinte teintée : exclut le fond blanc pur et l'encre noire/grise du texte. */
+    private fun isPhotoPixel(argb: Int): Boolean {
+        val r = (argb ushr 16) and 0xFF
+        val g = (argb ushr 8) and 0xFF
+        val b = argb and 0xFF
+        val maxC = max(r, max(g, b))
+        val minC = min(r, min(g, b))
+        val chroma = maxC - minC
+        val luma = (299 * r + 587 * g + 114 * b) / 1000
+        return (chroma >= 20 && luma in 12..248) || (chroma >= 12 && luma in 35..220)
+    }
+
+    private fun rowPhotoRatio(pixels: IntArray, width: Int, y: Int, x0: Int, x1: Int): Float {
+        val span = (x1 - x0 + 1).coerceAtLeast(1)
+        val rowOff = y * width
+        var hits = 0
+        for (x in x0..x1) {
+            if (isPhotoPixel(pixels[rowOff + x])) hits++
+        }
+        return hits.toFloat() / span
+    }
+
+    private fun colPhotoRatio(pixels: IntArray, width: Int, x: Int, y0: Int, y1: Int): Float {
+        val span = (y1 - y0 + 1).coerceAtLeast(1)
+        var hits = 0
+        for (y in y0..y1) {
+            if (isPhotoPixel(pixels[y * width + x])) hits++
+        }
+        return hits.toFloat() / span
     }
 }
