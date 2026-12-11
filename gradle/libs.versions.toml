@@ -48,6 +48,7 @@ kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 
 # --- Moteur PDF ---
 pdfium-android = { group = "io.legere", name = "pdfiumandroid", version.ref = "pdfiumAndroid" }
+pdfium-android-core = { group = "io.legere", name = "pdfiumandroid-core", version.ref = "pdfiumAndroid" }
 
 # --- AndroidX socle ---
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }

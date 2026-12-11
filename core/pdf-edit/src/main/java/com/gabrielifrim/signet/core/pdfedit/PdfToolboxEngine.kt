@@ -308,6 +308,108 @@ class PdfToolboxEngine(private val context: Context) {
         }
     }
 
+    /** Nombre de pages (et contrôle du mot de passe) ; initialise aussi PDFium avant tout appel natif. */
+    suspend fun pageCount(sourceUri: Uri, password: String? = null): PdfEditResult<Int> = withContext(Dispatchers.IO) {
+        val opened = openReadOnlyPfd(sourceUri)
+            ?: return@withContext PdfEditResult.Failure("Fichier PDF source inaccessible.")
+        try {
+            PdfEditResult.Success(pdfiumCore.newDocument(opened.pfd, password).use { it.getPageCount() })
+        } catch (t: Throwable) {
+            PdfEditResult.Failure(t.message ?: "PDF illisible.", t)
+        } finally {
+            opened.close()
+        }
+    }
+
+    /**
+     * Fusion et organisation : assemble un nouveau PDF à partir de pages de [sources], dans l'ordre de [plan]
+     * (une page absente du plan est supprimée), avec rotation par page. Vecteurs, polices et liens conservés.
+     */
+    suspend fun compose(
+        sources: List<PdfSource>,
+        plan: List<PagePlanEntry>,
+        outputFile: File,
+    ): PdfEditResult<PdfEditOutput> = withContext(Dispatchers.IO) {
+        if (sources.isEmpty() || plan.isEmpty()) {
+            return@withContext PdfEditResult.Failure("Document résultant vide.")
+        }
+        val opened = ArrayList<ReadOnlyPfd>(sources.size)
+        // Ouverts par le wrapper (mot de passe vérifié, PDFium initialisé) ; les fermer ferme aussi les fd,
+        // donc ils restent ouverts jusqu'à la fin de l'appel natif.
+        val docs = ArrayList<PdfDocument>(sources.size)
+        try {
+            for (source in sources) {
+                opened += openReadOnlyPfd(source.uri)
+                    ?: return@withContext PdfEditResult.Failure("Fichier PDF source inaccessible.")
+                docs += pdfiumCore.newDocument(opened.last().pfd, source.password)
+            }
+            val flat = IntArray(plan.size * 3)
+            plan.forEachIndexed { i, e ->
+                flat[i * 3] = e.source
+                flat[i * 3 + 1] = e.page
+                flat[i * 3 + 2] = e.quarterTurns
+            }
+            writeNative(outputFile, plan.size) { fd ->
+                PdfiumEditNative.composeLocked(
+                    opened.map { it.pfd.fd }.toIntArray(),
+                    sources.map { it.password }.toTypedArray(),
+                    flat,
+                    fd,
+                )
+            }
+        } catch (_: CancellationException) {
+            outputFile.parentFile?.let { AtomicFileWriter.cleanupTempFiles(it) }
+            PdfEditResult.Cancelled
+        } catch (t: Throwable) {
+            outputFile.parentFile?.let { AtomicFileWriter.cleanupTempFiles(it) }
+            PdfEditResult.Failure(t.message ?: "Échec de l’assemblage du PDF.", t)
+        } finally {
+            docs.forEach { runCatching { it.close() } }
+            opened.forEach { it.close() }
+        }
+    }
+
+    /** Appose une signature manuscrite (traits normalisés, voir [PdfiumEditNative.stampInkLocked]) dans le contenu de la page. */
+    suspend fun stampSignature(
+        source: PdfSource,
+        pageIndex: Int,
+        strokes: FloatArray,
+        outputFile: File,
+        argb: Int = 0xFF1A1A2E.toInt(),
+        widthPt: Float = 1.6f,
+    ): PdfEditResult<PdfEditOutput> = withContext(Dispatchers.IO) {
+        val opened = openReadOnlyPfd(source.uri)
+            ?: return@withContext PdfEditResult.Failure("Fichier PDF source inaccessible.")
+        try {
+            val srcFd = opened.pfd.fd
+            pdfiumCore.newDocument(opened.pfd, source.password).use { doc ->
+                writeNative(outputFile, doc.getPageCount()) { fd ->
+                    PdfiumEditNative.stampInkLocked(srcFd, source.password, pageIndex, strokes, argb, widthPt, fd)
+                }
+            }
+        } catch (_: CancellationException) {
+            outputFile.parentFile?.let { AtomicFileWriter.cleanupTempFiles(it) }
+            PdfEditResult.Cancelled
+        } catch (t: Throwable) {
+            outputFile.parentFile?.let { AtomicFileWriter.cleanupTempFiles(it) }
+            PdfEditResult.Failure(t.message ?: "Échec de la signature.", t)
+        } finally {
+            opened.close()
+        }
+    }
+
+    private suspend fun writeNative(outputFile: File, pageCount: Int, call: (fd: Int) -> Int): PdfEditResult<PdfEditOutput> {
+        currentCoroutineContext().ensureActive()
+        var code = 0
+        AtomicFileWriter.writeAtomically(outputFile) { fos ->
+            ParcelFileDescriptor.dup(fos.fd).use { code = call(it.fd) }
+            if (code < 0) throw IOException(PdfiumEditNative.errorMessage(code))
+        }
+        return PdfEditResult.Success(
+            PdfEditOutput(outputFile = outputFile, pageCount = if (code > 0) code else pageCount, sizeBytes = outputFile.length()),
+        )
+    }
+
     private suspend fun mutateByDeletingPages(
         sourceUri: Uri,
         outputFile: File,

@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +65,9 @@ enum class PdfToolboxTab {
     DELETE,
     SPLIT,
     EXPORT_IMAGES,
+    ORGANIZE,
+    MERGE,
+    SIGN,
 }
 
 data class PendingImageItem(
@@ -86,6 +90,13 @@ fun PdfToolboxScreen(
     onRunDelete: (pagesZeroBased: List<Int>) -> Unit,
     onRunSplit: (partsZeroBased: List<List<Int>>) -> Unit,
     onRunExportImages: (pagesZeroBased: List<Int>, format: PageImageFormat) -> Unit,
+    onRunOrganize: (orderZeroBased: List<Int>, rotated: Set<Int>, quarterTurns: Int) -> Unit,
+    onRunMerge: (List<Uri>) -> Unit,
+    onRunSign: (pageIndex: Int, strokes: FloatArray) -> Unit,
+    exports: List<File>,
+    isExportOpenInTab: (File) -> Boolean,
+    onRefreshExports: () -> Unit,
+    onDeleteExport: (File) -> Unit,
     onCancelRunning: () -> Unit,
     onOpenResultPdf: (File) -> Unit,
     onSaveResultPdfAs: (File) -> Unit,
@@ -202,174 +213,196 @@ fun PdfToolboxScreen(
                     isSelected = selectedTab == PdfToolboxTab.EXPORT_IMAGES,
                     onClick = { selectedTab = PdfToolboxTab.EXPORT_IMAGES },
                 )
-            }
-
-            // Champ de saisie des plages
-            val rangeLabel = stringResource(
-                when (selectedTab) {
-                    PdfToolboxTab.EXTRACT -> R.string.toolbox_range_label_extract
-                    PdfToolboxTab.DELETE -> R.string.toolbox_range_label_delete
-                    PdfToolboxTab.SPLIT -> R.string.toolbox_range_label_split
-                    PdfToolboxTab.EXPORT_IMAGES -> R.string.toolbox_range_label_export
-                },
-            )
-            BasicText(
-                text = rangeLabel,
-                style = t.section.copy(color = p.text),
-            )
-            val rangeHint = stringResource(R.string.toolbox_range_hint)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = SignetSpacing.minTouch)
-                    .clip(SignetShapes.chip)
-                    .background(p.surface)
-                    .border(1.dp, p.border, SignetShapes.chip)
-                    .padding(horizontal = SignetSpacing.md, vertical = SignetSpacing.md),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (rangeText.isEmpty()) {
-                    BasicText(
-                        text = rangeHint,
-                        style = t.body.copy(color = p.textSecondary),
-                    )
-                }
-                BasicTextField(
-                    value = rangeText,
-                    onValueChange = { rangeText = it },
-                    singleLine = true,
-                    textStyle = t.folio.copy(color = p.text),
-                    cursorBrush = SolidColor(p.accent),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics { contentDescription = rangeLabel },
+                SignetChoiceChip(
+                    label = stringResource(R.string.toolbox_tab_organize),
+                    isSelected = selectedTab == PdfToolboxTab.ORGANIZE,
+                    onClick = { selectedTab = PdfToolboxTab.ORGANIZE },
+                )
+                SignetChoiceChip(
+                    label = stringResource(R.string.toolbox_tab_merge),
+                    isSelected = selectedTab == PdfToolboxTab.MERGE,
+                    onClick = { selectedTab = PdfToolboxTab.MERGE },
+                )
+                SignetChoiceChip(
+                    label = stringResource(R.string.toolbox_tab_sign),
+                    isSelected = selectedTab == PdfToolboxTab.SIGN,
+                    onClick = { selectedTab = PdfToolboxTab.SIGN },
                 )
             }
 
-            // Validation en direct de la saisie
-            val singleParse = if (selectedTab != PdfToolboxTab.SPLIT) {
-                PageRangeParser.parseSingleSelection(rangeText, pageCount)
-            } else {
-                null
-            }
-            val splitParse = if (selectedTab == PdfToolboxTab.SPLIT) {
-                PageRangeParser.parseSplitParts(rangeText, pageCount)
-            } else {
-                null
-            }
-
-            val deleteAllInvalid = selectedTab == PdfToolboxTab.DELETE &&
-                singleParse is PageRangeParseResult.Valid &&
-                singleParse.zeroBasedPages.size >= pageCount
-
-            val validationText: String?
-            val validationError: Boolean
-            when {
-                deleteAllInvalid -> {
-                    validationText = stringResource(R.string.toolbox_error_all_deleted)
-                    validationError = true
-                }
-                singleParse is PageRangeParseResult.Valid -> {
-                    validationText = pluralStringResource(
-                        R.plurals.toolbox_selection_preview,
-                        singleParse.zeroBasedPages.size,
-                        singleParse.zeroBasedPages.size,
-                        singleParse.normalizedLabel,
-                    )
-                    validationError = false
-                }
-                singleParse is PageRangeParseResult.Invalid -> {
-                    validationText = rangeErrorLabel(singleParse.error, pageCount)
-                    validationError = true
-                }
-                splitParse is MultiRangeParseResult.Valid -> {
-                    validationText = pluralStringResource(
-                        R.plurals.toolbox_split_preview,
-                        splitParse.parts.size,
-                        splitParse.parts.size,
-                    )
-                    validationError = false
-                }
-                splitParse is MultiRangeParseResult.Invalid -> {
-                    validationText = rangeErrorLabel(splitParse.error, pageCount)
-                    validationError = true
-                }
+            when (selectedTab) {
+                PdfToolboxTab.ORGANIZE -> OrganizeSection(pageCount, isRunning, onRunOrganize)
+                PdfToolboxTab.MERGE -> MergeSection(isRunning, onRunMerge)
+                PdfToolboxTab.SIGN -> SignSection(pageCount, currentPageIndex, isRunning, onRunSign)
                 else -> {
-                    validationText = null
-                    validationError = false
-                }
-            }
-
-            if (validationText != null) {
-                BasicText(
-                    text = validationText,
-                    style = t.caption.copy(color = if (validationError) p.accent else p.accentSecondary),
+                // Champ de saisie des plages
+                val rangeLabel = stringResource(
+                    when (selectedTab) {
+                        PdfToolboxTab.EXTRACT -> R.string.toolbox_range_label_extract
+                        PdfToolboxTab.DELETE -> R.string.toolbox_range_label_delete
+                        PdfToolboxTab.SPLIT -> R.string.toolbox_range_label_split
+                        else -> R.string.toolbox_range_label_export
+                    },
                 )
-            }
-
-            if (selectedTab == PdfToolboxTab.EXPORT_IMAGES) {
                 BasicText(
-                    text = stringResource(R.string.toolbox_format_label),
+                    text = rangeLabel,
                     style = t.section.copy(color = p.text),
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(SignetSpacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(SignetSpacing.sm),
+                val rangeHint = stringResource(R.string.toolbox_range_hint)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = SignetSpacing.minTouch)
+                        .clip(SignetShapes.chip)
+                        .background(p.surface)
+                        .border(1.dp, p.border, SignetShapes.chip)
+                        .padding(horizontal = SignetSpacing.md, vertical = SignetSpacing.md),
+                    contentAlignment = Alignment.CenterStart,
                 ) {
-                    SignetChoiceChip(
-                        label = stringResource(R.string.toolbox_format_webp),
-                        isSelected = imageFormat == PageImageFormat.WEBP,
-                        onClick = { imageFormat = PageImageFormat.WEBP },
-                    )
-                    SignetChoiceChip(
-                        label = stringResource(R.string.toolbox_format_png),
-                        isSelected = imageFormat == PageImageFormat.PNG,
-                        onClick = { imageFormat = PageImageFormat.PNG },
+                    if (rangeText.isEmpty()) {
+                        BasicText(
+                            text = rangeHint,
+                            style = t.body.copy(color = p.textSecondary),
+                        )
+                    }
+                    BasicTextField(
+                        value = rangeText,
+                        onValueChange = { rangeText = it },
+                        singleLine = true,
+                        textStyle = t.folio.copy(color = p.text),
+                        cursorBrush = SolidColor(p.accent),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { contentDescription = rangeLabel },
                     )
                 }
-            }
 
-            if (!isRunning) {
-                val actionLabel = stringResource(
-                    when (selectedTab) {
-                        PdfToolboxTab.EXTRACT -> R.string.toolbox_action_extract
-                        PdfToolboxTab.DELETE -> R.string.toolbox_action_delete
-                        PdfToolboxTab.SPLIT -> R.string.toolbox_action_split
-                        PdfToolboxTab.EXPORT_IMAGES -> R.string.toolbox_action_export
-                    },
-                )
-                val actionIcon = when (selectedTab) {
-                    PdfToolboxTab.EXTRACT, PdfToolboxTab.SPLIT -> SignetIconKind.Scissors
-                    PdfToolboxTab.DELETE -> SignetIconKind.Trash
-                    PdfToolboxTab.EXPORT_IMAGES -> SignetIconKind.ExportImage
+                // Validation en direct de la saisie
+                val singleParse = if (selectedTab != PdfToolboxTab.SPLIT) {
+                    PageRangeParser.parseSingleSelection(rangeText, pageCount)
+                } else {
+                    null
                 }
-                SignetPrimaryButton(
-                    label = actionLabel,
-                    icon = actionIcon,
-                    onClick = {
+                val splitParse = if (selectedTab == PdfToolboxTab.SPLIT) {
+                    PageRangeParser.parseSplitParts(rangeText, pageCount)
+                } else {
+                    null
+                }
+
+                val deleteAllInvalid = selectedTab == PdfToolboxTab.DELETE &&
+                    singleParse is PageRangeParseResult.Valid &&
+                    singleParse.zeroBasedPages.size >= pageCount
+
+                val validationText: String?
+                val validationError: Boolean
+                when {
+                    deleteAllInvalid -> {
+                        validationText = stringResource(R.string.toolbox_error_all_deleted)
+                        validationError = true
+                    }
+                    singleParse is PageRangeParseResult.Valid -> {
+                        validationText = pluralStringResource(
+                            R.plurals.toolbox_selection_preview,
+                            singleParse.zeroBasedPages.size,
+                            singleParse.zeroBasedPages.size,
+                            singleParse.normalizedLabel,
+                        )
+                        validationError = false
+                    }
+                    singleParse is PageRangeParseResult.Invalid -> {
+                        validationText = rangeErrorLabel(singleParse.error, pageCount)
+                        validationError = true
+                    }
+                    splitParse is MultiRangeParseResult.Valid -> {
+                        validationText = pluralStringResource(
+                            R.plurals.toolbox_split_preview,
+                            splitParse.parts.size,
+                            splitParse.parts.size,
+                        )
+                        validationError = false
+                    }
+                    splitParse is MultiRangeParseResult.Invalid -> {
+                        validationText = rangeErrorLabel(splitParse.error, pageCount)
+                        validationError = true
+                    }
+                    else -> {
+                        validationText = null
+                        validationError = false
+                    }
+                }
+
+                if (validationText != null) {
+                    BasicText(
+                        text = validationText,
+                        style = t.caption.copy(color = if (validationError) p.accent else p.accentSecondary),
+                    )
+                }
+
+                if (selectedTab == PdfToolboxTab.EXPORT_IMAGES) {
+                    BasicText(
+                        text = stringResource(R.string.toolbox_format_label),
+                        style = t.section.copy(color = p.text),
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(SignetSpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(SignetSpacing.sm),
+                    ) {
+                        SignetChoiceChip(
+                            label = stringResource(R.string.toolbox_format_webp),
+                            isSelected = imageFormat == PageImageFormat.WEBP,
+                            onClick = { imageFormat = PageImageFormat.WEBP },
+                        )
+                        SignetChoiceChip(
+                            label = stringResource(R.string.toolbox_format_png),
+                            isSelected = imageFormat == PageImageFormat.PNG,
+                            onClick = { imageFormat = PageImageFormat.PNG },
+                        )
+                    }
+                }
+
+                if (!isRunning) {
+                    val actionLabel = stringResource(
                         when (selectedTab) {
-                            PdfToolboxTab.EXTRACT -> {
-                                val v = singleParse as? PageRangeParseResult.Valid ?: return@SignetPrimaryButton
-                                onRunExtract(v.zeroBasedPages)
-                            }
-                            PdfToolboxTab.DELETE -> {
-                                val v = singleParse as? PageRangeParseResult.Valid ?: return@SignetPrimaryButton
-                                if (v.zeroBasedPages.size < pageCount) {
-                                    onRunDelete(v.zeroBasedPages)
+                            PdfToolboxTab.EXTRACT -> R.string.toolbox_action_extract
+                            PdfToolboxTab.DELETE -> R.string.toolbox_action_delete
+                            PdfToolboxTab.SPLIT -> R.string.toolbox_action_split
+                            else -> R.string.toolbox_action_export
+                        },
+                    )
+                    val actionIcon = when (selectedTab) {
+                        PdfToolboxTab.EXTRACT, PdfToolboxTab.SPLIT -> SignetIconKind.Scissors
+                        PdfToolboxTab.DELETE -> SignetIconKind.Trash
+                        else -> SignetIconKind.ExportImage
+                    }
+                    SignetPrimaryButton(
+                        label = actionLabel,
+                        icon = actionIcon,
+                        onClick = {
+                            when (selectedTab) {
+                                PdfToolboxTab.EXTRACT -> {
+                                    val v = singleParse as? PageRangeParseResult.Valid ?: return@SignetPrimaryButton
+                                    onRunExtract(v.zeroBasedPages)
+                                }
+                                PdfToolboxTab.DELETE -> {
+                                    val v = singleParse as? PageRangeParseResult.Valid ?: return@SignetPrimaryButton
+                                    if (v.zeroBasedPages.size < pageCount) {
+                                        onRunDelete(v.zeroBasedPages)
+                                    }
+                                }
+                                PdfToolboxTab.SPLIT -> {
+                                    val v = splitParse as? MultiRangeParseResult.Valid ?: return@SignetPrimaryButton
+                                    onRunSplit(v.parts)
+                                }
+                                else -> {
+                                    val v = singleParse as? PageRangeParseResult.Valid ?: return@SignetPrimaryButton
+                                    onRunExportImages(v.zeroBasedPages, imageFormat)
                                 }
                             }
-                            PdfToolboxTab.SPLIT -> {
-                                val v = splitParse as? MultiRangeParseResult.Valid ?: return@SignetPrimaryButton
-                                onRunSplit(v.parts)
-                            }
-                            PdfToolboxTab.EXPORT_IMAGES -> {
-                                val v = singleParse as? PageRangeParseResult.Valid ?: return@SignetPrimaryButton
-                                onRunExportImages(v.zeroBasedPages, imageFormat)
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                }
             }
 
             ToolboxExecutionCard(
@@ -379,6 +412,18 @@ fun PdfToolboxScreen(
                 onSavePdfAs = onSaveResultPdfAs,
                 onSharePdf = onShareResultPdf,
                 onShareImages = onShareResultImages,
+            )
+
+            LaunchedEffect(executionState) { onRefreshExports() }
+            ExportsSection(
+                exports = exports,
+                isOpenInTab = isExportOpenInTab,
+                onOpen = onOpenResultPdf,
+                onShare = { file ->
+                    val format = PageImageFormat.entries.firstOrNull { file.extension.equals(it.extension, true) }
+                    if (format == null) onShareResultPdf(file) else onShareResultImages(listOf(file), format)
+                },
+                onDelete = onDeleteExport,
             )
         }
     }

@@ -79,6 +79,20 @@ object PageRangeParser {
     }
 
     /**
+     * Ordre libre pour « Organiser » (ex. « 3, 1-2, 5 ») : l'ordre saisi est conservé, une page omise est
+     * supprimée, une page répétée est dupliquée. Retourne `null` si la saisie est invalide.
+     */
+    fun parseOrdered(raw: String, pageCount: Int): List<Int>? {
+        if (raw.isBlank()) return null
+        val result = ArrayList<Int>()
+        for (token in raw.split(',')) {
+            val parsed = parseSingleSelection(token, pageCount) as? PageRangeParseResult.Valid ?: return null
+            result += parsed.zeroBasedPages
+        }
+        return result
+    }
+
+    /**
      * Analyse une spécification de découpe en plusieurs fichiers séparés par « ; »
      * (ex. « 1-10 ; 11-20 »). Une saisie sans « ; » produit 1 seule partie.
      */

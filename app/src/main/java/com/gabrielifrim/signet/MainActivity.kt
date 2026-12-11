@@ -117,6 +117,7 @@ class MainActivity : ComponentActivity() {
             val activeSheet by viewModel.activeSheet.collectAsStateWithLifecycle()
             val showMissingNotice by viewModel.homeNoticeMissingFile.collectAsStateWithLifecycle()
             val toolboxState by viewModel.toolboxState.collectAsStateWithLifecycle()
+            val exports by viewModel.exports.collectAsStateWithLifecycle()
             val pendingImages by viewModel.pendingImages.collectAsStateWithLifecycle()
 
             val isDark = when (settings.themeMode) {
@@ -224,6 +225,13 @@ class MainActivity : ComponentActivity() {
                             onRunDelete = { pages -> viewModel.runDeletePages(pages) },
                             onRunSplit = { parts -> viewModel.runSplitPages(parts) },
                             onRunExportImages = { pages, fmt -> viewModel.runExportPagesAsImages(pages, fmt) },
+                            onRunOrganize = { order, rotated, turns -> viewModel.runOrganize(order, rotated, turns) },
+                            onRunMerge = { uris -> viewModel.runMerge(uris) },
+                            onRunSign = { page, strokes -> viewModel.runSign(page, strokes) },
+                            exports = exports,
+                            isExportOpenInTab = { viewModel.isExportOpenInTab(it) },
+                            onRefreshExports = { viewModel.refreshExports() },
+                            onDeleteExport = { viewModel.deleteExport(it) },
                             onCancelRunning = { viewModel.cancelToolboxJob() },
                             onOpenResultPdf = { file -> viewModel.openExportedPdf(file, currentDpi) },
                             onSaveResultPdfAs = { file ->

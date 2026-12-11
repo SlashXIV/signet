@@ -27,11 +27,14 @@ import com.gabrielifrim.signet.core.domain.ScrollMode
 import com.gabrielifrim.signet.core.domain.SearchBatchAccumulator
 import com.gabrielifrim.signet.core.domain.SearchMatch
 import com.gabrielifrim.signet.core.domain.TextSelection
+import com.gabrielifrim.signet.core.domain.AtomicFileWriter
 import com.gabrielifrim.signet.core.pdfedit.EditProgress
 import com.gabrielifrim.signet.core.pdfedit.PageImageFormat
 import com.gabrielifrim.signet.core.pdfedit.PageImagesExportOutput
 import com.gabrielifrim.signet.core.pdfedit.PdfEditOutput
 import com.gabrielifrim.signet.core.pdfedit.PdfEditResult
+import com.gabrielifrim.signet.core.pdfedit.PagePlanEntry
+import com.gabrielifrim.signet.core.pdfedit.PdfSource
 import com.gabrielifrim.signet.core.pdfedit.PdfSplitOutput
 import com.gabrielifrim.signet.core.pdfedit.PdfToolboxEngine
 import com.gabrielifrim.signet.core.pdfrender.OpenedPdfSource
@@ -45,6 +48,7 @@ import com.gabrielifrim.signet.ui.PendingImageItem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -974,6 +978,58 @@ class SignetViewModel @Inject constructor(
         }
     }
 
+    /** Organiser : nouvel ordre (pages omises supprimées), rotation de [turns] quarts de tour pour [rotated]. */
+    fun runOrganize(orderZeroBased: List<Int>, rotated: Set<Int>, turns: Int) {
+        runCompose(emptyList(), "organise") { _ ->
+            orderZeroBased.map { PagePlanEntry(0, it, if (it in rotated) turns else 0) }
+        }
+    }
+
+    /** Fusionner : le document ouvert, puis [others] dans l'ordre choisi. */
+    fun runMerge(others: List<Uri>) {
+        runCompose(others, "fusion") { sources ->
+            sources.flatMapIndexed { i, source ->
+                val count = (toolboxEngine.pageCount(source.uri, source.password) as? PdfEditResult.Success)?.value
+                    ?: throw IOException(appContext.getString(R.string.toolbox_merge_unreadable, i + 1))
+                (0 until count).map { PagePlanEntry(i, it) }
+            }
+        }
+    }
+
+    private fun runCompose(others: List<Uri>, suffix: String, plan: suspend (List<PdfSource>) -> List<PagePlanEntry>) {
+        val ready = _readerState.value as? ReaderUiState.Ready ?: return
+        val sources = listOf(PdfSource(resolveToolboxSourceUri(ready), activeSessionPassword)) + others.map { PdfSource(it) }
+        val safeBase = PdfToolboxEngine.sanitizeBaseName(ready.displayName)
+        val outFile = File(ensureExportsDir(), "${safeBase}_${suffix}_${System.currentTimeMillis()}.pdf")
+        launchToolboxJob {
+            val res = try {
+                toolboxEngine.compose(sources, plan(sources), outFile)
+            } catch (e: IOException) {
+                PdfEditResult.Failure(e.message.orEmpty())
+            }
+            publishToolboxResult(res)
+        }
+    }
+
+    /** Signer : [strokes] normalisés dans la page (voir PdfToolboxEngine.stampSignature). */
+    fun runSign(pageIndex: Int, strokes: FloatArray) {
+        val ready = _readerState.value as? ReaderUiState.Ready ?: return
+        val source = PdfSource(resolveToolboxSourceUri(ready), activeSessionPassword)
+        val safeBase = PdfToolboxEngine.sanitizeBaseName(ready.displayName)
+        val outFile = File(ensureExportsDir(), "${safeBase}_signe_${System.currentTimeMillis()}.pdf")
+        launchToolboxJob {
+            publishToolboxResult(toolboxEngine.stampSignature(source, pageIndex, strokes, outFile))
+        }
+    }
+
+    private fun publishToolboxResult(res: PdfEditResult<PdfEditOutput>) {
+        _toolboxState.value = when (res) {
+            is PdfEditResult.Success -> ToolboxExecutionState.PdfReady(res.value)
+            PdfEditResult.Cancelled -> ToolboxExecutionState.Cancelled
+            is PdfEditResult.Failure -> ToolboxExecutionState.Error(res.message)
+        }
+    }
+
     fun runExportPagesAsImages(pagesZeroBased: List<Int>, format: PageImageFormat) {
         val ready = _readerState.value as? ReaderUiState.Ready ?: return
         val sourceUri = resolveToolboxSourceUri(ready)
@@ -1034,6 +1090,30 @@ class SignetViewModel @Inject constructor(
             takePersistablePermission = false,
             fromRecent = false,
         )
+    }
+
+    private val _exports = MutableStateFlow<List<File>>(emptyList())
+    val exports: StateFlow<List<File>> = _exports.asStateFlow()
+
+    /** « Mes exports » : fichiers produits par la boîte à outils, du plus récent au plus ancien. */
+    fun refreshExports() {
+        _exports.value = ensureExportsDir().walkTopDown()
+            .filter { it.isFile && !it.name.endsWith(AtomicFileWriter.TEMP_SUFFIX) }
+            .sortedByDescending { it.lastModified() }
+            .toList()
+    }
+
+    fun isExportOpenInTab(file: File): Boolean =
+        openTabs.value.any { it.uriString == Uri.fromFile(file).toString() }
+
+    /** Jamais un fichier ouvert dans un onglet ; le dossier d'une découpe vide est retiré avec. */
+    fun deleteExport(file: File) {
+        val root = ensureExportsDir()
+        if (isExportOpenInTab(file) || !file.canonicalPath.startsWith(root.canonicalPath)) return
+        file.delete()
+        val parent = file.parentFile
+        if (parent != null && parent != root && parent.listFiles().isNullOrEmpty()) parent.delete()
+        refreshExports()
     }
 
     private fun launchToolboxJob(block: suspend () -> Unit) {

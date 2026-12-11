@@ -36,3 +36,15 @@ sealed interface PdfEditResult<out T> {
     data object Cancelled : PdfEditResult<Nothing>
     data class Failure(val message: String, val cause: Throwable? = null) : PdfEditResult<Nothing>
 }
+
+data class PdfSource(
+    val uri: android.net.Uri,
+    val password: String? = null,
+)
+
+/** Une page du document produit : page [page] de la source [source], tournée de [quarterTurns] × 90° en plus. */
+data class PagePlanEntry(
+    val source: Int,
+    val page: Int,
+    val quarterTurns: Int = 0,
+)

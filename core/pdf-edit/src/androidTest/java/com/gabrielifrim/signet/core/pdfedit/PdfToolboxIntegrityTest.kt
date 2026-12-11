@@ -192,6 +192,60 @@ class PdfToolboxIntegrityTest {
         assertNoTempFiles(workDir)
     }
 
+    @Test
+    fun composeMergesReordersRotatesAndKeepsSources() = runBlocking {
+        val a = File(workDir, "a.pdf").also { createTextPdf(it, pageCount = 3) }
+        val b = File(workDir, "b.pdf").also { createTextPdf(it, pageCount = 2) }
+        val hashA = sha256(a)
+        val out = File(workDir, "fusion.pdf")
+        // b p.2, a p.1 tournée d'un quart, a p.3 ; a p.2 et b p.1 supprimées.
+        val res = engine.compose(
+            sources = listOf(PdfSource(Uri.fromFile(a)), PdfSource(Uri.fromFile(b))),
+            plan = listOf(PagePlanEntry(1, 1), PagePlanEntry(0, 0, quarterTurns = 1), PagePlanEntry(0, 2)),
+            outputFile = out,
+        )
+        assertThat(res).isInstanceOf(PdfEditResult.Success::class.java)
+        assertThat((res as PdfEditResult.Success).value.pageCount).isEqualTo(3)
+        verifyWithPdfium(out) { doc ->
+            assertThat(doc.getPageCount()).isEqualTo(3)
+            val expected = listOf("Page temoin 2", "Page temoin 1", "Page temoin 3")
+            expected.forEachIndexed { i, witness ->
+                requireNotNull(doc.openPage(i)).use { p ->
+                    p.openTextPage().use { tp ->
+                        assertThat(tp.textPageGetText(0, tp.textPageCountChars()) ?: "").contains(witness)
+                    }
+                    assertThat(p.getPageRotation()).isEqualTo(if (i == 1) 1 else 0)
+                }
+            }
+        }
+        assertThat(sha256(a)).isEqualTo(hashA)
+        assertNoTempFiles(workDir)
+    }
+
+    @Test
+    fun stampSignatureDrawsInkVisibleAfterReopening() = runBlocking {
+        val src = File(workDir, "a_signer.pdf").also { createTextPdf(it, pageCount = 2) }
+        val out = File(workDir, "signe.pdf")
+        // Un trait horizontal épais dans le bas de la page, zone blanche à l'origine.
+        val strokes = floatArrayOf(0.2f, 0.9f, 0.8f, 0.9f, Float.NaN, Float.NaN, 0.2f, 0.92f, 0.8f, 0.92f)
+        val res = engine.stampSignature(PdfSource(Uri.fromFile(src)), pageIndex = 1, strokes = strokes, outputFile = out, widthPt = 6f)
+        assertThat(res).isInstanceOf(PdfEditResult.Success::class.java)
+        assertThat(darkPixelsInBottomBand(src, 1)).isEqualTo(0)
+        assertThat(darkPixelsInBottomBand(out, 1)).isGreaterThan(100)
+        assertThat(darkPixelsInBottomBand(out, 0)).isEqualTo(0)
+    }
+
+    private fun darkPixelsInBottomBand(file: File, pageIndex: Int): Int {
+        var dark = 0
+        verifyWithPdfium(file) { doc ->
+            val bmp = Bitmap.createBitmap(298, 421, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+            requireNotNull(doc.openPage(pageIndex)).use { it.renderPageBitmap(bmp, 0, 0, 298, 421, false, false) }
+            for (y in 360 until 400) for (x in 0 until 298) if (Color.red(bmp.getPixel(x, y)) < 128) dark++
+            bmp.recycle()
+        }
+        return dark
+    }
+
     private fun createTextPdf(dest: File, pageCount: Int) {
         val pdf = PlatformPdfDocument()
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

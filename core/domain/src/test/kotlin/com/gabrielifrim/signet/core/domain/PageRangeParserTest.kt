@@ -57,4 +57,12 @@ class PageRangeParserTest {
             listOf(9),
         ).inOrder()
     }
+
+    @Test
+    fun orderedKeepsTypedOrderAndOmitsMissingPages() {
+        assertThat(PageRangeParser.parseOrdered("3, 1-2, 5", 5)).containsExactly(2, 0, 1, 4).inOrder()
+        assertThat(PageRangeParser.parseOrdered("2, 2", 3)).containsExactly(1, 1).inOrder()
+        assertThat(PageRangeParser.parseOrdered("4", 3)).isNull()
+        assertThat(PageRangeParser.parseOrdered(" ", 3)).isNull()
+    }
 }
