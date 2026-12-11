@@ -27,7 +27,9 @@ class PdfSourceOpener(private val context: Context) {
     ): Result<OpenedPdfSource> = withContext(Dispatchers.IO) {
         runCatching {
             val resolver = context.contentResolver
-            val persistable = if (takePersistablePermission) {
+            val persistable = if (uri.scheme == ContentResolver.SCHEME_FILE) {
+                true
+            } else if (takePersistablePermission) {
                 runCatching {
                     resolver.takePersistableUriPermission(
                         uri,
