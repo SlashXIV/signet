@@ -32,23 +32,40 @@ object ContinuousLayoutPlanner {
         pageGapPx: Float,
         cropMargins: CropMargins = CropMargins.NONE,
         topPaddingPx: Float = 0f,
+    ): DocumentLayout = buildLayoutWithPerPageCrop(
+        pageSizes = pageSizes,
+        viewportWidthPx = viewportWidthPx,
+        zoom = zoom,
+        pageGapPx = pageGapPx,
+        cropForPage = { cropMargins },
+        topPaddingPx = topPaddingPx,
+    )
+
+    fun buildLayoutWithPerPageCrop(
+        pageSizes: List<PageSizePx>,
+        viewportWidthPx: Float,
+        zoom: Float,
+        pageGapPx: Float,
+        cropForPage: (Int) -> CropMargins,
+        topPaddingPx: Float = 0f,
     ): DocumentLayout {
         if (pageSizes.isEmpty() || viewportWidthPx <= 0f) {
             return DocumentLayout(emptyList(), 0f, 0f)
         }
         val clampedZoom = zoom.coerceIn(ViewportMath.MIN_ZOOM, ViewportMath.MAX_ZOOM)
-        val cropScaleX = 1f / cropMargins.visibleWidthFraction
         val slots = ArrayList<ContinuousPageSlot>(pageSizes.size)
         var y = pageGapPx + topPaddingPx
         var maxW = 0f
 
         for (i in pageSizes.indices) {
             val size = pageSizes[i]
+            val crop = cropForPage(i)
+            val cropScaleX = 1f / crop.visibleWidthFraction
             // En défilement continu, zoom = 1x ajuste la largeur utile de la page à la largeur de l'écran.
             val fitWidthScale = viewportWidthPx / size.widthPx.toFloat()
             val drawW = size.widthPx * fitWidthScale * clampedZoom * cropScaleX
             val drawH = size.heightPx * fitWidthScale * clampedZoom * cropScaleX
-            val visibleH = drawH * cropMargins.visibleHeightFraction
+            val visibleH = drawH * crop.visibleHeightFraction
             slots += ContinuousPageSlot(
                 pageIndex = i,
                 topPx = y,
@@ -169,6 +186,7 @@ object ContinuousLayoutPlanner {
         cropMargins: CropMargins = CropMargins.NONE,
         tileSizePx: Int = TileGridPlanner.DEFAULT_TILE_SIZE_PX,
         prefetchRing: Int = 1,
+        cropForPage: ((Int) -> CropMargins)? = null,
     ): List<TileRequest> {
         val visible = visiblePages(layout, scrollY, viewportHeightPx, bufferPx = 0f)
         if (visible.isEmpty()) return emptyList()
@@ -178,15 +196,16 @@ object ContinuousLayoutPlanner {
         val screenCenterY = viewportHeightPx / 2f
 
         for (slot in visible) {
+            val crop = cropForPage?.invoke(slot.pageIndex) ?: cropMargins
             val fullPageW = slot.widthPx
-            val fullPageH = slot.heightPx / cropMargins.visibleHeightFraction
+            val fullPageH = slot.heightPx / crop.visibleHeightFraction
             val targetSize = TileGridPlanner.computeQuantizedTargetSize(fullPageW, fullPageH)
 
             // Position écran du coin haut-gauche de la page complète (hors rognage)
-            val croppedW = fullPageW * cropMargins.visibleWidthFraction
+            val croppedW = fullPageW * crop.visibleWidthFraction
             val croppedLeftScreen = (viewportWidthPx - croppedW) / 2f + offsetX
-            val fullPageLeftScreen = croppedLeftScreen - fullPageW * cropMargins.left
-            val fullPageTopScreen = (slot.topPx - scrollY) - fullPageH * cropMargins.top
+            val fullPageLeftScreen = croppedLeftScreen - fullPageW * crop.left
+            val fullPageTopScreen = (slot.topPx - scrollY) - fullPageH * crop.top
 
             val scaleX = targetSize.widthPx / fullPageW
             val scaleY = targetSize.heightPx / fullPageH

@@ -1,5 +1,7 @@
 package com.gabrielifrim.signet.core.domain
 
+import kotlin.math.abs
+
 enum class AppThemeMode {
     SYSTEM,
     LIGHT,
@@ -20,6 +22,15 @@ enum class PageTheme {
 enum class ScrollMode {
     CONTINUOUS_VERTICAL,
     SINGLE_PAGE,
+    DOUBLE_PAGE_LANDSCAPE,
+}
+
+/** Mode de recadrage des marges blanches (J3 : uniforme, pair/impair ou manuel). */
+enum class CropMode {
+    NONE,
+    AUTO_UNIFORM,
+    AUTO_EVEN_ODD,
+    MANUAL,
 }
 
 data class PageSizePx(
@@ -50,7 +61,7 @@ data class NormalizedRect(
         nx >= (left - pad) && nx <= (right + pad) && ny >= (top - pad) && ny <= (bottom + pad)
 }
 
-/** Marges blanches détectées (fractions [0..0.4] rognées sur chaque bord de la page). */
+/** Marges blanches détectées ou réglées manuellement (fractions [0..0.42] rognées sur chaque bord). */
 data class CropMargins(
     val left: Float = 0f,
     val top: Float = 0f,
@@ -66,10 +77,28 @@ data class CropMargins(
     }
 }
 
+/** Réglages contraste et gamma dédiés aux PDF scannés (J3). */
+data class ScanEnhancement(
+    val contrast: Float = 1.0f,
+    val gamma: Float = 1.0f,
+) {
+    val isDefault: Boolean
+        get() = abs(contrast - 1.0f) < 0.01f && abs(gamma - 1.0f) < 0.01f
+
+    companion object {
+        val DEFAULT = ScanEnhancement(1.0f, 1.0f)
+        const val MIN_CONTRAST = 0.7f
+        const val MAX_CONTRAST = 2.0f
+        const val MIN_GAMMA = 0.5f
+        const val MAX_GAMMA = 2.2f
+    }
+}
+
 data class ReadingPosition(
     val documentKey: String,
     val displayName: String,
     val uriString: String,
+    val isUriPersistable: Boolean = true,
     val pageIndex: Int,
     val pageCount: Int,
     val zoomScale: Float,
@@ -78,9 +107,23 @@ data class ReadingPosition(
     val pageTheme: PageTheme,
     val scrollMode: ScrollMode = ScrollMode.CONTINUOUS_VERTICAL,
     val autoCropEnabled: Boolean = false,
+    val cropMode: CropMode = CropMode.NONE,
+    val manualCrop: CropMargins = CropMargins.NONE,
     val horizontalLockEnabled: Boolean = false,
+    val coverPageAlone: Boolean = true,
+    val scanEnhancement: ScanEnhancement = ScanEnhancement.DEFAULT,
     val isFavorite: Boolean = false,
     val lastOpenedEpochMs: Long,
+)
+
+/** Onglet de document persisté en base Room v2 (J3 multi-documents). */
+data class OpenTabEntry(
+    val documentKey: String,
+    val displayName: String,
+    val uriString: String,
+    val sortOrder: Int,
+    val isActive: Boolean,
+    val openedAtEpochMs: Long,
 )
 
 data class BookmarkEntry(
