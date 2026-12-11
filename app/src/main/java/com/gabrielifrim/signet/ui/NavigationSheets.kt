@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -88,7 +89,7 @@ fun OutlineSheet(
         closeDescription = stringResource(R.string.sheet_close),
         onDismiss = onDismiss,
     ) {
-        Column(modifier = Modifier.navigationBarsPadding()) {
+        Column(modifier = Modifier.navigationBarsPadding().imePadding()) {
             if (outline.isEmpty()) {
                 BasicText(
                     text = stringResource(R.string.outline_empty),
@@ -487,7 +488,7 @@ fun JumpToPageSheet(
         closeDescription = stringResource(R.string.sheet_close),
         onDismiss = onDismiss,
     ) {
-        Column(modifier = Modifier.navigationBarsPadding()) {
+        Column(modifier = Modifier.navigationBarsPadding().imePadding()) {
             val jumpHint = stringResource(R.string.reader_jump_hint, pageCount)
             Box(
                 modifier = Modifier
@@ -549,6 +550,7 @@ fun PasswordPromptScreen(
             .background(p.background)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .imePadding()
             .padding(SignetSpacing.xl),
         contentAlignment = Alignment.Center,
     ) {

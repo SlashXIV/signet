@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 import kotlin.math.min
@@ -114,8 +115,8 @@ private class PdfiumDocumentSession(
     // Petit cache de 3 pages ouvertes simultanément pour le défilement continu
     private val openPages = LinkedHashMap<Int, PdfPage>(4, 0.75f, true)
     private val sizeCache = HashMap<Long, PageSizePx>()
-    private val linksCache = HashMap<Int, List<PdfLinkInfo>>()
-    private val cropCache = HashMap<Int, CropMargins>()
+    private val linksCache = ConcurrentHashMap<Int, List<PdfLinkInfo>>() // lue hors verrou
+    private val cropCache = ConcurrentHashMap<Int, CropMargins>()
     @Volatile
     private var cachedOutline: List<OutlineItem>? = null
 
