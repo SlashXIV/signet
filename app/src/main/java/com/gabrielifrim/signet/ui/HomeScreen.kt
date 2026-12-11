@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,8 +31,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.gabrielifrim.signet.HomeTab
 import com.gabrielifrim.signet.R
 import com.gabrielifrim.signet.core.domain.ReadingPosition
+import com.gabrielifrim.signet.core.ui.component.SignetChoiceChip
 import com.gabrielifrim.signet.core.ui.component.SignetIcon
 import com.gabrielifrim.signet.core.ui.component.SignetIconButton
 import com.gabrielifrim.signet.core.ui.component.SignetIconKind
@@ -39,17 +43,26 @@ import com.gabrielifrim.signet.core.ui.theme.SignetShapes
 import com.gabrielifrim.signet.core.ui.theme.SignetSpacing
 import com.gabrielifrim.signet.core.ui.theme.SignetTheme
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
+    activeTab: HomeTab,
     recentPositions: List<ReadingPosition>,
+    favoritePositions: List<ReadingPosition>,
     showMissingFileNotice: Boolean,
+    onSelectTab: (HomeTab) -> Unit,
     onOpenPdfClick: () -> Unit,
     onOpenRecentClick: (ReadingPosition) -> Unit,
+    onToggleFavorite: (ReadingPosition) -> Unit,
     onOpenSettingsClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val p = SignetTheme.palette
     val t = SignetTheme.type
+    val displayed = when (activeTab) {
+        HomeTab.RECENTS -> recentPositions
+        HomeTab.FAVORITES -> favoritePositions
+    }
 
     Column(
         modifier = modifier
@@ -96,7 +109,6 @@ fun HomeScreen(
 
         Spacer(Modifier.height(SignetSpacing.lg))
 
-        // Action principale : sélecteur de PDF (SAF)
         SignetPrimaryButton(
             label = stringResource(R.string.home_open_pdf),
             icon = SignetIconKind.FolderOpen,
@@ -122,17 +134,41 @@ fun HomeScreen(
             }
         }
 
-        Spacer(Modifier.height(SignetSpacing.xl))
+        Spacer(Modifier.height(SignetSpacing.lg))
 
-        // Lectures récentes ou état vide
+        // Onglets Récents / Favoris
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(SignetSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(SignetSpacing.sm),
+        ) {
+            SignetChoiceChip(
+                label = stringResource(R.string.home_tab_recents),
+                isSelected = activeTab == HomeTab.RECENTS,
+                onClick = { onSelectTab(HomeTab.RECENTS) },
+            )
+            SignetChoiceChip(
+                label = stringResource(R.string.home_tab_favorites),
+                isSelected = activeTab == HomeTab.FAVORITES,
+                onClick = { onSelectTab(HomeTab.FAVORITES) },
+            )
+        }
+
+        Spacer(Modifier.height(SignetSpacing.md))
+
         BasicText(
-            text = stringResource(R.string.home_recent_section),
+            text = stringResource(
+                if (activeTab == HomeTab.RECENTS) {
+                    R.string.home_recent_section
+                } else {
+                    R.string.home_favorites_section
+                },
+            ),
             style = t.section.copy(color = p.text),
             modifier = Modifier.semantics { heading() },
         )
         Spacer(Modifier.height(SignetSpacing.sm))
 
-        if (recentPositions.isEmpty()) {
+        if (displayed.isEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -142,27 +178,46 @@ fun HomeScreen(
                     .padding(SignetSpacing.lg),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SignetIcon(kind = SignetIconKind.RibbonFilled, tint = p.accent, size = 20.dp)
+                    SignetIcon(
+                        kind = if (activeTab == HomeTab.RECENTS) {
+                            SignetIconKind.RibbonFilled
+                        } else {
+                            SignetIconKind.StarFilled
+                        },
+                        tint = p.accent,
+                        size = 20.dp,
+                    )
                     Spacer(Modifier.width(SignetSpacing.sm))
                     BasicText(
-                        text = stringResource(R.string.home_empty_title),
+                        text = stringResource(
+                            if (activeTab == HomeTab.RECENTS) {
+                                R.string.home_empty_title
+                            } else {
+                                R.string.home_favorites_empty_title
+                            },
+                        ),
                         style = t.title.copy(color = p.text),
                     )
                 }
                 Spacer(Modifier.height(SignetSpacing.sm))
                 BasicText(
-                    text = stringResource(R.string.home_empty_body),
+                    text = stringResource(
+                        if (activeTab == HomeTab.RECENTS) {
+                            R.string.home_empty_body
+                        } else {
+                            R.string.home_favorites_empty_body
+                        },
+                    ),
                     style = t.body.copy(color = p.textSecondary),
                 )
             }
         } else {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(SignetSpacing.sm),
-            ) {
-                recentPositions.forEach { pos ->
+            Column(verticalArrangement = Arrangement.spacedBy(SignetSpacing.sm)) {
+                displayed.forEach { pos ->
                     RecentDocumentRow(
                         position = pos,
                         onClick = { onOpenRecentClick(pos) },
+                        onToggleFavorite = { onToggleFavorite(pos) },
                     )
                 }
             }
@@ -170,7 +225,6 @@ fun HomeScreen(
 
         Spacer(Modifier.height(SignetSpacing.xl))
 
-        // Mention hors ligne discrète
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -194,6 +248,7 @@ fun HomeScreen(
 private fun RecentDocumentRow(
     position: ReadingPosition,
     onClick: () -> Unit,
+    onToggleFavorite: () -> Unit,
 ) {
     val p = SignetTheme.palette
     val t = SignetTheme.type
@@ -205,10 +260,9 @@ private fun RecentDocumentRow(
             .background(p.surface)
             .border(1.dp, p.rule, SignetShapes.card)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = SignetSpacing.md, vertical = SignetSpacing.md),
+            .padding(start = SignetSpacing.md, top = SignetSpacing.sm, bottom = SignetSpacing.sm, end = SignetSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Ruban signet vertical en tête de ligne
         Box(
             modifier = Modifier
                 .width(3.dp)
@@ -235,7 +289,13 @@ private fun RecentDocumentRow(
                 style = t.folio.copy(color = p.textSecondary),
             )
         }
-        Spacer(Modifier.width(SignetSpacing.sm))
-        SignetIcon(kind = SignetIconKind.ChevronNext, tint = p.textSecondary, size = 18.dp)
+        SignetIconButton(
+            icon = if (position.isFavorite) SignetIconKind.StarFilled else SignetIconKind.StarOutline,
+            description = stringResource(
+                if (position.isFavorite) R.string.home_favorite_remove else R.string.home_favorite_add,
+            ),
+            onClick = onToggleFavorite,
+            active = position.isFavorite,
+        )
     }
 }

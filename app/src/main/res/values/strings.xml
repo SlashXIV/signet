@@ -3,27 +3,100 @@
     <string name="app_name">Signet</string>
     <string name="home_subtitle">L’établi de lecture PDF, hors ligne</string>
     <string name="home_open_pdf">Ouvrir un PDF</string>
+    <string name="home_tab_recents">Récents</string>
+    <string name="home_tab_favorites">Favoris</string>
     <string name="home_recent_section">Lectures récentes</string>
+    <string name="home_favorites_section">Documents favoris</string>
     <string name="home_empty_title">Aucun document ouvert</string>
     <string name="home_empty_body">Ouvrez un PDF depuis le sélecteur ou directement depuis Cale. Votre page, votre zoom et votre position sont mémorisés sur cet appareil.</string>
+    <string name="home_favorites_empty_title">Aucun favori</string>
+    <string name="home_favorites_empty_body">Touchez l’étoile d’un document récent pour le garder à portée de main.</string>
     <string name="home_offline_badge" formatted="false">100\u202F% hors ligne · Zéro permission réseau</string>
     <string name="home_recent_meta">Page %1$d / %2$d · %3$d\u202F%%</string>
     <string name="home_recent_missing">Ce fichier n’est plus accessible directement. Sélectionnez-le à nouveau.</string>
+    <string name="home_favorite_add">Ajouter aux favoris</string>
+    <string name="home_favorite_remove">Retirer des favoris</string>
 
     <string name="reader_back">Retour à l’accueil</string>
-    <string name="reader_page_theme">Thème de la page</string>
+    <string name="reader_bookmarks">Signets</string>
+    <string name="reader_search">Rechercher</string>
+    <string name="reader_page_theme">Thème</string>
+    <string name="reader_page_theme_desc">Thème de la page</string>
     <string name="reader_settings">Réglages</string>
-    <string name="reader_prev_page">Page précédente</string>
-    <string name="reader_next_page">Page suivante</string>
-    <string name="reader_zoom_reset">Réinitialiser le zoom</string>
-    <string name="reader_folio">%1$d / %2$d</string>
+    <string name="reader_outline">Sommaire</string>
+    <string name="reader_pages">Pages</string>
+    <string name="reader_crop">Marges</string>
+    <string name="reader_crop_desc">Recadrage automatique des marges</string>
+    <string name="reader_axis_lock">Axe</string>
+    <string name="reader_axis_lock_desc">Verrouiller le défilement horizontal</string>
+    <string name="reader_folio_zoom">%1$d / %2$d · %3$d\u202F%%</string>
     <string name="reader_zoom_percent">%1$d\u202F%%</string>
+    <string name="reader_return_to_page">Retour p.\u202F%1$d</string>
     <string name="reader_loading">Ouverture du cahier…</string>
     <string name="reader_error_title">Impossible d’ouvrir ce PDF</string>
-    <string name="reader_error_password">Ce document est protégé par mot de passe. La saisie du mot de passe arrivera au prochain jalon.</string>
     <string name="reader_error_generic">Le fichier semble endommagé ou inaccessible.</string>
     <string name="reader_retry_open">Choisir un autre PDF</string>
     <string name="reader_page_canvas_description" tools:ignore="PluralsCandidate">Page %1$d sur %2$d du document %3$s</string>
+    <string name="reader_scrubber_description">Barre de défilement rapide des pages</string>
+    <string name="reader_scrubber_preview">Page %1$d</string>
+    <string name="reader_share">Partager le PDF</string>
+    <string name="reader_print">Imprimer le PDF</string>
+    <string name="reader_jump_to_page">Aller à…</string>
+    <string name="reader_jump_title">Aller à la page</string>
+    <string name="reader_jump_hint">Numéro de page (1 à %1$d)</string>
+    <string name="reader_jump_confirm">Aller</string>
+
+    <string name="password_title">Document protégé</string>
+    <string name="password_body">Saisissez le mot de passe du PDF. Il n’est jamais enregistré sur cet appareil.</string>
+    <string name="password_hint">Mot de passe</string>
+    <string name="password_wrong">Mot de passe incorrect. Réessayez.</string>
+    <string name="password_unlock">Déverrouiller</string>
+    <string name="password_cancel">Annuler</string>
+
+    <string name="external_link_title">Ouvrir un lien externe\u202F?</string>
+    <string name="external_link_body">Signet n’accède pas au réseau. Ce lien sera confié au navigateur du système.</string>
+    <string name="external_link_open">Ouvrir</string>
+    <string name="external_link_cancel">Rester ici</string>
+
+    <string name="selection_copy">Copier</string>
+    <string name="selection_copied">Texte copié</string>
+    <string name="selection_close">Effacer la sélection</string>
+
+    <string name="outline_title">Sommaire</string>
+    <string name="outline_filter_hint">Filtrer les chapitres…</string>
+    <string name="outline_empty">Ce document ne contient pas de sommaire.</string>
+    <string name="outline_no_match">Aucun chapitre ne correspond.</string>
+    <string name="outline_expand">Déplier la section</string>
+    <string name="outline_collapse">Replier la section</string>
+    <string name="outline_page_num">%1$d</string>
+
+    <string name="bookmarks_title">Signets</string>
+    <string name="bookmarks_mark_page">Marquer p.\u202F%1$d</string>
+    <string name="bookmarks_unmark_page">Retirer p.\u202F%1$d</string>
+    <string name="bookmarks_empty">Aucun signet posé dans ce document.</string>
+    <string name="bookmarks_default_label">Page %1$d</string>
+    <string name="bookmarks_page_tag">p.\u202F%1$d</string>
+    <string name="bookmarks_delete">Supprimer le signet</string>
+
+    <string name="search_close">Fermer la recherche</string>
+    <string name="search_hint">Rechercher dans le PDF…</string>
+    <string name="search_prev">Occurrence précédente</string>
+    <string name="search_next">Occurrence suivante</string>
+    <string name="search_badge">%1$d / %2$d</string>
+    <plurals name="search_summary_running">
+        <item quantity="one">%1$d occurrence · %2$d\u202F%%</item>
+        <item quantity="other">%1$d occurrences · %2$d\u202F%%</item>
+    </plurals>
+    <plurals name="search_summary_done">
+        <item quantity="one">%1$d occurrence · sans accents</item>
+        <item quantity="other">%1$d occurrences · sans accents</item>
+    </plurals>
+    <string name="search_empty">Aucune occurrence trouvée.</string>
+    <string name="search_page_tag">p.\u202F%1$d</string>
+
+    <string name="thumbnails_title">Pages</string>
+    <string name="thumbnails_subtitle" tools:ignore="PluralsCandidate">%1$d pages · %2$d signets</string>
+    <string name="thumbnails_page_desc" tools:ignore="PluralsCandidate">Page %1$d</string>
 
     <string name="sheet_close">Fermer</string>
     <string name="page_themes_title">Thème de la page</string>
@@ -42,6 +115,17 @@
     <string name="settings_theme_system">Système</string>
     <string name="settings_theme_light">Clair</string>
     <string name="settings_theme_dark">Sombre</string>
+    <string name="settings_scroll_mode_label">Mode de défilement</string>
+    <string name="settings_scroll_continuous">Continu vertical</string>
+    <string name="settings_scroll_single">Page par page</string>
+    <string name="settings_keep_screen_on_label">Écran toujours allumé en lecture</string>
+    <string name="settings_keep_screen_on_yes">Activé</string>
+    <string name="settings_keep_screen_on_no">Désactivé</string>
+    <string name="settings_brightness_label">Luminosité de lecture</string>
+    <string name="settings_brightness_system">Système</string>
+    <string name="settings_brightness_value">%1$d\u202F%%</string>
+    <string name="settings_brightness_slider_desc">Curseur de luminosité de lecture</string>
+    <string name="settings_document_actions_label">Actions sur le document</string>
     <string name="settings_ambiance_label">Ambiance de mouvement</string>
     <string name="settings_ambiance_expressive">Expressive</string>
     <string name="settings_ambiance_sober">Sobre</string>

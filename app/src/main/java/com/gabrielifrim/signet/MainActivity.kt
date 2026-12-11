@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -17,16 +18,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.core.net.toUri
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gabrielifrim.signet.core.domain.AppThemeMode
+import com.gabrielifrim.signet.core.ui.motion.AmbianceMode
 import com.gabrielifrim.signet.core.ui.theme.SignetTheme
+import com.gabrielifrim.signet.ui.BookmarksSheet
+import com.gabrielifrim.signet.ui.ExternalLinkConfirmSheet
 import com.gabrielifrim.signet.ui.HomeScreen
+import com.gabrielifrim.signet.ui.JumpToPageSheet
+import com.gabrielifrim.signet.ui.OutlineSheet
 import com.gabrielifrim.signet.ui.PageThemesSheet
 import com.gabrielifrim.signet.ui.ReaderScreen
 import com.gabrielifrim.signet.ui.SettingsSheet
+import com.gabrielifrim.signet.ui.ThumbnailsOverlay
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
@@ -50,7 +58,7 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
 
-        // Hygiène d'affichage (audit 01 § 2.2) : aucun mode sombre forcé ni surcharge de luminosité
+        // Hygiène d'affichage (audit 01 § 2.2) : aucun mode sombre forcé
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.decorView.isForceDarkAllowed = false
         }
@@ -68,8 +76,11 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val homeTab by viewModel.homeTab.collectAsStateWithLifecycle()
             val recentPositions by viewModel.recentPositions.collectAsStateWithLifecycle()
+            val favoritePositions by viewModel.favoritePositions.collectAsStateWithLifecycle()
             val readerState by viewModel.readerState.collectAsStateWithLifecycle()
+            val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
             val activeSheet by viewModel.activeSheet.collectAsStateWithLifecycle()
             val showMissingNotice by viewModel.homeNoticeMissingFile.collectAsStateWithLifecycle()
 
@@ -79,6 +90,7 @@ class MainActivity : ComponentActivity() {
                 AppThemeMode.DARK -> true
             }
 
+            // Barre d'état et de navigation adaptées au thème
             LaunchedEffect(isDark) {
                 val barStyle = if (isDark) {
                     SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -91,14 +103,48 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
             }
 
+            // Garder l'écran allumé en lecture + curseur de luminosité optionnel
+            val isReading = readerState is ReaderUiState.Ready
+            LaunchedEffect(isReading, settings.keepScreenOn, settings.manualBrightness) {
+                if (isReading && settings.keepScreenOn) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+                val targetBrightness = if (isReading && settings.manualBrightness != null) {
+                    settings.manualBrightness!!
+                } else {
+                    WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                }
+                if (window.attributes.screenBrightness != targetBrightness) {
+                    window.attributes = window.attributes.apply {
+                        screenBrightness = targetBrightness
+                    }
+                }
+            }
+
+            val bookmarkedPageSet = remember(bookmarks) {
+                bookmarks.mapTo(HashSet()) { it.pageIndex }
+            }
+
             SignetTheme(
                 themeMode = settings.themeMode,
-                ambiance = settings.ambianceMode,
+                ambiance = if (settings.expressiveMotion) AmbianceMode.EXPRESSIVE else AmbianceMode.SUBTLE,
                 hapticsEnabled = settings.hapticsEnabled,
             ) {
-                BackHandler(enabled = activeSheet != ActiveSheet.NONE || readerState != ReaderUiState.Idle) {
+                val ready = readerState as? ReaderUiState.Ready
+                BackHandler(
+                    enabled = ready?.pendingExternalUrl != null ||
+                        activeSheet != ActiveSheet.NONE ||
+                        ready?.search?.isActive == true ||
+                        ready?.textSelection != null ||
+                        readerState != ReaderUiState.Idle,
+                ) {
                     when {
+                        ready?.pendingExternalUrl != null -> viewModel.dismissExternalLink()
                         activeSheet != ActiveSheet.NONE -> viewModel.dismissSheet()
+                        ready?.textSelection != null -> viewModel.setTextSelection(null)
+                        ready?.search?.isActive == true -> viewModel.closeSearch()
                         readerState != ReaderUiState.Idle -> viewModel.closeDocumentToHome()
                     }
                 }
@@ -106,8 +152,11 @@ class MainActivity : ComponentActivity() {
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (readerState == ReaderUiState.Idle) {
                         HomeScreen(
+                            activeTab = homeTab,
                             recentPositions = recentPositions,
+                            favoritePositions = favoritePositions,
                             showMissingFileNotice = showMissingNotice,
+                            onSelectTab = { viewModel.setHomeTab(it) },
                             onOpenPdfClick = { openPdfLauncher.launch(arrayOf("application/pdf")) },
                             onOpenRecentClick = { pos ->
                                 viewModel.openUri(
@@ -117,28 +166,102 @@ class MainActivity : ComponentActivity() {
                                     fromRecent = true,
                                 )
                             },
+                            onToggleFavorite = { pos ->
+                                viewModel.toggleFavorite(pos.documentKey, !pos.isFavorite)
+                            },
                             onOpenSettingsClick = { viewModel.openSheet(ActiveSheet.SETTINGS) },
+                        )
+                    } else if (activeSheet == ActiveSheet.THUMBNAILS && ready != null) {
+                        ThumbnailsOverlay(
+                            documentKey = ready.documentKey,
+                            session = ready.session,
+                            thumbnailCache = viewModel.thumbnailDiskCache,
+                            pageCount = ready.pageCount,
+                            pageSizes = ready.pageSizesPx,
+                            currentPageIndex = ready.currentPageIndex,
+                            bookmarkedPages = bookmarkedPageSet,
+                            onSelectPage = { page -> viewModel.navigateToPage(page, recordJumpHistory = true) },
+                            onOpenJumpToPage = { viewModel.openSheet(ActiveSheet.JUMP_TO_PAGE) },
+                            onDismiss = { viewModel.dismissSheet() },
                         )
                     } else {
                         ReaderScreen(
                             state = readerState,
                             tileCache = viewModel.tileCache,
+                            thumbnailCache = viewModel.thumbnailDiskCache,
+                            bookmarkedPages = bookmarkedPageSet,
                             onBackClick = { viewModel.closeDocumentToHome() },
                             onOpenAnotherPdf = { openPdfLauncher.launch(arrayOf("application/pdf")) },
-                            onGoToPage = { viewModel.goToPage(it) },
-                            onViewportChanged = { z, nx, ny -> viewModel.onViewportChanged(z, nx, ny) },
+                            onSubmitPassword = { pwd -> viewModel.submitPassword(pwd) },
+                            onNavigateToPage = { page, record -> viewModel.navigateToPage(page, record) },
+                            onPopJumpHistory = { viewModel.popJumpHistory() },
+                            onViewportChanged = { pIdx, z, nx, ny ->
+                                viewModel.onViewportChanged(pIdx, z, nx, ny)
+                            },
                             onConsumeRestoredHint = { viewModel.consumeRestoredHint() },
                             onToggleBars = { viewModel.toggleBars() },
+                            onToggleAutoCrop = { viewModel.toggleAutoCrop() },
+                            onToggleHorizontalLock = { viewModel.toggleHorizontalLock() },
+                            onOpenOutline = { viewModel.openSheet(ActiveSheet.OUTLINE) },
+                            onOpenBookmarks = { viewModel.openSheet(ActiveSheet.BOOKMARKS) },
+                            onOpenThumbnails = { viewModel.openSheet(ActiveSheet.THUMBNAILS) },
+                            onOpenJumpToPage = { viewModel.openSheet(ActiveSheet.JUMP_TO_PAGE) },
                             onOpenPageThemes = { viewModel.openSheet(ActiveSheet.PAGE_THEMES) },
                             onOpenSettings = { viewModel.openSheet(ActiveSheet.SETTINGS) },
+                            onOpenSearch = { viewModel.openSearch() },
+                            onCloseSearch = { viewModel.closeSearch() },
+                            onSearchQueryChange = { q -> viewModel.updateSearchQuery(q) },
+                            onSelectSearchMatch = { idx -> viewModel.selectSearchMatch(idx) },
+                            onSetTextSelection = { sel -> viewModel.setTextSelection(sel) },
+                            onCopyText = { txt ->
+                                PdfSystemActions.copyToClipboard(
+                                    context = this@MainActivity,
+                                    label = getString(R.string.app_name),
+                                    text = txt,
+                                )
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    getString(R.string.selection_copied),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            },
+                            onRequestExternalLink = { url -> viewModel.requestExternalLink(url) },
                         )
                     }
 
+                    // Feuilles et écrans superposés
                     when (activeSheet) {
                         ActiveSheet.NONE -> Unit
+                        ActiveSheet.OUTLINE -> if (ready != null) {
+                            OutlineSheet(
+                                outline = ready.outline,
+                                currentPageIndex = ready.currentPageIndex,
+                                onSelectPage = { page -> viewModel.navigateToPage(page, recordJumpHistory = true) },
+                                onDismiss = { viewModel.dismissSheet() },
+                            )
+                        }
+                        ActiveSheet.BOOKMARKS -> if (ready != null) {
+                            val defaultLabel = getString(R.string.bookmarks_default_label, ready.currentPageIndex + 1)
+                            BookmarksSheet(
+                                bookmarks = bookmarks,
+                                currentPageIndex = ready.currentPageIndex,
+                                onToggleCurrentPage = { viewModel.toggleCurrentPageBookmark(defaultLabel) },
+                                onSelectBookmark = { page -> viewModel.navigateToPage(page, recordJumpHistory = true) },
+                                onDeleteBookmark = { id -> viewModel.deleteBookmark(id) },
+                                onDismiss = { viewModel.dismissSheet() },
+                            )
+                        }
+                        ActiveSheet.THUMBNAILS -> Unit
+                        ActiveSheet.JUMP_TO_PAGE -> if (ready != null) {
+                            JumpToPageSheet(
+                                currentPageIndex = ready.currentPageIndex,
+                                pageCount = ready.pageCount,
+                                onJump = { page -> viewModel.navigateToPage(page, recordJumpHistory = true) },
+                                onDismiss = { viewModel.dismissSheet() },
+                            )
+                        }
                         ActiveSheet.PAGE_THEMES -> {
-                            val currentPageTheme = (readerState as? ReaderUiState.Ready)?.pageTheme
-                                ?: settings.defaultPageTheme
+                            val currentPageTheme = ready?.pageTheme ?: settings.defaultPageTheme
                             PageThemesSheet(
                                 currentTheme = currentPageTheme,
                                 onSelectTheme = {
@@ -151,13 +274,52 @@ class MainActivity : ComponentActivity() {
                         ActiveSheet.SETTINGS -> {
                             SettingsSheet(
                                 settings = settings,
+                                hasOpenDocument = ready != null,
+                                activeScrollMode = ready?.scrollMode ?: settings.defaultScrollMode,
                                 versionName = appVersionName,
                                 onSelectThemeMode = { viewModel.setThemeMode(it) },
-                                onSelectAmbiance = { viewModel.setAmbianceMode(it) },
+                                onSelectScrollMode = { viewModel.setScrollMode(it) },
+                                onSelectKeepScreenOn = { viewModel.setKeepScreenOn(it) },
+                                onChangeManualBrightness = { viewModel.setManualBrightness(it) },
+                                onSelectExpressiveMotion = { viewModel.setExpressiveMotion(it) },
                                 onSelectHaptics = { viewModel.setHapticsEnabled(it) },
+                                onSharePdf = {
+                                    if (ready != null) {
+                                        PdfSystemActions.sharePdf(
+                                            context = this@MainActivity,
+                                            uriString = ready.uriString,
+                                            tempFilePath = ready.tempFilePath,
+                                            displayName = ready.displayName,
+                                            chooserTitle = getString(R.string.reader_share),
+                                        )
+                                    }
+                                },
+                                onPrintPdf = {
+                                    if (ready != null) {
+                                        PdfSystemActions.printPdf(
+                                            context = this@MainActivity,
+                                            uriString = ready.uriString,
+                                            tempFilePath = ready.tempFilePath,
+                                            displayName = ready.displayName,
+                                        )
+                                    }
+                                },
                                 onDismiss = { viewModel.dismissSheet() },
                             )
                         }
+                    }
+
+                    // Confirmation explicite avant ouverture d'un lien externe dans le navigateur système
+                    val pendingUrl = ready?.pendingExternalUrl
+                    if (pendingUrl != null) {
+                        ExternalLinkConfirmSheet(
+                            url = pendingUrl,
+                            onConfirmOpen = {
+                                viewModel.dismissExternalLink()
+                                PdfSystemActions.openExternalUrl(this@MainActivity, pendingUrl)
+                            },
+                            onDismiss = { viewModel.dismissExternalLink() },
+                        )
                     }
                 }
             }

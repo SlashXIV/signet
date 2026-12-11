@@ -4,6 +4,7 @@ import android.content.Context
 import com.gabrielifrim.signet.core.pdfrender.PdfEngine
 import com.gabrielifrim.signet.core.pdfrender.PdfSourceOpener
 import com.gabrielifrim.signet.core.pdfrender.PdfiumEngine
+import com.gabrielifrim.signet.core.pdfrender.ThumbnailDiskCache
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -24,4 +25,9 @@ object AppModule {
     @Singleton
     fun providePdfSourceOpener(@ApplicationContext context: Context): PdfSourceOpener =
         PdfSourceOpener(context)
+
+    @Provides
+    @Singleton
+    fun provideThumbnailDiskCache(@ApplicationContext context: Context): ThumbnailDiskCache =
+        ThumbnailDiskCache(context)
 }
