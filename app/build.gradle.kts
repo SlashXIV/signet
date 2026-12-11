@@ -6,7 +6,7 @@ plugins {
 }
 
 // Version publiée : la SEULE ligne à modifier lors d'une release.
-val signetVersion = "0.2.0"
+val signetVersion = "0.3.0"
 
 android {
     namespace = "com.gabrielifrim.signet"
