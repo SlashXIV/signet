@@ -1,6 +1,7 @@
 package com.gabrielifrim.signet
 
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gabrielifrim.signet.core.data.SignetLibraryRepository
@@ -9,13 +10,19 @@ import com.gabrielifrim.signet.core.data.SignetUserSettings
 import com.gabrielifrim.signet.core.domain.AppThemeMode
 import com.gabrielifrim.signet.core.domain.BookmarkEntry
 import com.gabrielifrim.signet.core.domain.CropMargins
+import com.gabrielifrim.signet.core.domain.CropMode
+import com.gabrielifrim.signet.core.domain.EvenOddCropState
 import com.gabrielifrim.signet.core.domain.JumpEntry
 import com.gabrielifrim.signet.core.domain.JumpHistoryStack
+import com.gabrielifrim.signet.core.domain.NormalizedRect
+import com.gabrielifrim.signet.core.domain.OpenTabEntry
 import com.gabrielifrim.signet.core.domain.OutlineItem
 import com.gabrielifrim.signet.core.domain.PageSizePx
 import com.gabrielifrim.signet.core.domain.PageTheme
 import com.gabrielifrim.signet.core.domain.ReadingPosition
+import com.gabrielifrim.signet.core.domain.ScanEnhancement
 import com.gabrielifrim.signet.core.domain.ScrollMode
+import com.gabrielifrim.signet.core.domain.SearchBatchAccumulator
 import com.gabrielifrim.signet.core.domain.SearchMatch
 import com.gabrielifrim.signet.core.domain.TextSelection
 import com.gabrielifrim.signet.core.pdfrender.OpenedPdfSource
@@ -47,6 +54,7 @@ enum class ActiveSheet {
     BOOKMARKS,
     THUMBNAILS,
     PAGE_THEMES,
+    CROP,
     SETTINGS,
     JUMP_TO_PAGE,
 }
@@ -70,6 +78,8 @@ data class SearchUiState(
     val isActive: Boolean = false,
     val query: String = "",
     val matches: List<SearchMatch> = emptyList(),
+    val totalMatchCount: Int = 0,
+    val isCapped: Boolean = false,
     val activeIndex: Int = 0,
     val scannedPages: Int = 0,
     val totalPages: Int = 0,
@@ -90,6 +100,7 @@ sealed interface ReaderUiState {
         val documentKey: String,
         val displayName: String,
         val uriString: String,
+        val isUriPersistable: Boolean,
         val tempFilePath: String?,
         val session: PdfDocumentSession,
         val pageCount: Int,
@@ -97,9 +108,13 @@ sealed interface ReaderUiState {
         val currentPageIndex: Int,
         val pageTheme: PageTheme,
         val scrollMode: ScrollMode,
-        val autoCropEnabled: Boolean,
-        val cropMargins: CropMargins,
+        val cropMode: CropMode,
+        val evenOddCropState: EvenOddCropState,
         val horizontalLockEnabled: Boolean,
+        val coverPageAlone: Boolean,
+        val scanEnhancement: ScanEnhancement,
+        val reflowEnabled: Boolean,
+        val photoRegionsByPage: Map<Int, List<NormalizedRect>>,
         val outline: List<OutlineItem>,
         val jumpHistory: JumpHistoryStack,
         val search: SearchUiState,
@@ -110,7 +125,9 @@ sealed interface ReaderUiState {
         val jumpTargetPageIndex: Int,
         val zoomPercent: Int,
         val barsVisible: Boolean,
-    ) : ReaderUiState
+    ) : ReaderUiState {
+        val isCropActive: Boolean get() = cropMode != CropMode.NONE
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -130,6 +147,9 @@ class SignetViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val favoritePositions: StateFlow<List<ReadingPosition>> = library.favoritesFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val openTabs: StateFlow<List<OpenTabEntry>> = library.openTabsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _homeTab = MutableStateFlow(HomeTab.RECENTS)
@@ -156,6 +176,8 @@ class SignetViewModel @Inject constructor(
     private var lastDpi: Int = 320
     private var saveJob: Job? = null
     private var searchJob: Job? = null
+    private var hasRestoredTabsOnce: Boolean = false
+    private val photoScanRequested = HashSet<Int>()
     private var lastNormX: Float = 0f
     private var lastNormY: Float = 0f
     private var lastZoom: Float = 1f
@@ -170,6 +192,82 @@ class SignetViewModel @Inject constructor(
         }
     }
 
+    /** Restaure les onglets persistés au démarrage à froid si aucun intent externe n'est reçu. */
+    fun restoreTabsOnLaunch(dpi: Int) {
+        if (hasRestoredTabsOnce) return
+        hasRestoredTabsOnce = true
+        lastDpi = dpi.coerceAtLeast(120)
+        viewModelScope.launch {
+            if (_readerState.value != ReaderUiState.Idle) return@launch
+            val tabs = library.getOpenTabs()
+            if (tabs.isEmpty()) return@launch
+            val active = tabs.firstOrNull { it.isActive } ?: tabs.last()
+            openUri(
+                uri = active.uriString.toUri(),
+                dpi = lastDpi,
+                takePersistablePermission = false,
+                fromRecent = true,
+            )
+        }
+    }
+
+    fun resumeOpenTabs(dpi: Int) {
+        lastDpi = dpi.coerceAtLeast(120)
+        viewModelScope.launch {
+            val tabs = library.getOpenTabs()
+            val active = tabs.firstOrNull { it.isActive } ?: tabs.lastOrNull() ?: return@launch
+            openUri(
+                uri = active.uriString.toUri(),
+                dpi = lastDpi,
+                takePersistablePermission = false,
+                fromRecent = true,
+            )
+        }
+    }
+
+    fun selectTab(documentKey: String, dpi: Int) {
+        val current = _readerState.value as? ReaderUiState.Ready
+        if (current != null && current.documentKey == documentKey) return
+        val tab = openTabs.value.firstOrNull { it.documentKey == documentKey } ?: return
+        lastDpi = dpi.coerceAtLeast(120)
+        viewModelScope.launch {
+            saveCurrentState()
+            openUri(
+                uri = tab.uriString.toUri(),
+                dpi = lastDpi,
+                takePersistablePermission = false,
+                fromRecent = true,
+            )
+        }
+    }
+
+    fun closeTab(documentKey: String, dpi: Int) {
+        lastDpi = dpi.coerceAtLeast(120)
+        val current = _readerState.value as? ReaderUiState.Ready
+        val closingActive = current?.documentKey == documentKey
+        viewModelScope.launch {
+            if (closingActive) {
+                saveCurrentState()
+            }
+            val nextActive = library.closeTab(documentKey)
+            if (closingActive) {
+                if (nextActive != null) {
+                    openUri(
+                        uri = nextActive.uriString.toUri(),
+                        dpi = lastDpi,
+                        takePersistablePermission = false,
+                        fromRecent = true,
+                    )
+                } else {
+                    closeCurrentDocument()
+                    _activeDocumentKey.value = null
+                    _readerState.value = ReaderUiState.Idle
+                    _activeSheet.value = ActiveSheet.NONE
+                }
+            }
+        }
+    }
+
     fun openUri(
         uri: Uri,
         dpi: Int,
@@ -177,12 +275,14 @@ class SignetViewModel @Inject constructor(
         fromRecent: Boolean = false,
         password: String? = null,
     ) {
+        hasRestoredTabsOnce = true
         lastDpi = dpi.coerceAtLeast(120)
         _homeNoticeMissingFile.value = false
         val preliminaryName = OpenedPdfSource.safeDisplayName(uri, null)
         _readerState.value = ReaderUiState.Loading(preliminaryName)
 
         viewModelScope.launch {
+            saveCurrentState()
             closeCurrentDocument()
 
             val openedResult = sourceOpener.openSource(
@@ -209,6 +309,7 @@ class SignetViewModel @Inject constructor(
                     val session = openRes.document
                     activeSession = session
                     _activeDocumentKey.value = source.documentKey
+                    photoScanRequested.clear()
 
                     val saved = library.getPosition(source.documentKey)
                     val currentSettings = settingsRepo.settingsFlow.first()
@@ -219,8 +320,15 @@ class SignetViewModel @Inject constructor(
                     val restoredY = saved?.normalizedOffsetY ?: 0f
                     val restoredTheme = saved?.pageTheme ?: currentSettings.defaultPageTheme
                     val restoredScroll = saved?.scrollMode ?: currentSettings.defaultScrollMode
-                    val restoredCrop = saved?.autoCropEnabled ?: false
+                    val restoredCropMode = saved?.cropMode ?: if (saved?.autoCropEnabled == true) {
+                        CropMode.AUTO_UNIFORM
+                    } else {
+                        CropMode.NONE
+                    }
+                    val restoredManualCrop = saved?.manualCrop ?: CropMargins.NONE
                     val restoredLock = saved?.horizontalLockEnabled ?: false
+                    val restoredCoverAlone = saved?.coverPageAlone ?: true
+                    val restoredScan = saved?.scanEnhancement ?: ScanEnhancement.DEFAULT
 
                     lastZoom = restoredZoom
                     lastNormX = restoredX
@@ -229,16 +337,19 @@ class SignetViewModel @Inject constructor(
                     val allSizes = session.getAllPageSizesPx(lastDpi).ifEmpty {
                         List(session.pageCount) { PageSizePx(1280, 1810) }
                     }
-                    val initialCrop = if (restoredCrop) {
-                        session.detectCropMargins(restoredPage)
-                    } else {
-                        CropMargins.NONE
+                    val initialCropState = when (restoredCropMode) {
+                        CropMode.AUTO_UNIFORM, CropMode.AUTO_EVEN_ODD ->
+                            session.detectEvenOddCropMargins(restoredPage)
+                                .copy(manualMargins = restoredManualCrop)
+                        CropMode.MANUAL -> EvenOddCropState(manualMargins = restoredManualCrop)
+                        CropMode.NONE -> EvenOddCropState(manualMargins = restoredManualCrop)
                     }
 
                     _readerState.value = ReaderUiState.Ready(
                         documentKey = source.documentKey,
                         displayName = source.displayName,
                         uriString = source.uriString,
+                        isUriPersistable = source.isPersistableUri,
                         tempFilePath = source.tempFilePath,
                         session = session,
                         pageCount = session.pageCount,
@@ -246,9 +357,13 @@ class SignetViewModel @Inject constructor(
                         currentPageIndex = restoredPage,
                         pageTheme = restoredTheme,
                         scrollMode = restoredScroll,
-                        autoCropEnabled = restoredCrop,
-                        cropMargins = initialCrop,
+                        cropMode = restoredCropMode,
+                        evenOddCropState = initialCropState,
                         horizontalLockEnabled = restoredLock,
+                        coverPageAlone = restoredCoverAlone,
+                        scanEnhancement = restoredScan,
+                        reflowEnabled = false,
+                        photoRegionsByPage = emptyMap(),
                         outline = emptyList(),
                         jumpHistory = JumpHistoryStack(),
                         search = SearchUiState(totalPages = session.pageCount),
@@ -263,6 +378,12 @@ class SignetViewModel @Inject constructor(
                         jumpTargetPageIndex = restoredPage,
                         zoomPercent = (restoredZoom * 100f).toInt(),
                         barsVisible = true,
+                    )
+
+                    library.openOrActivateTab(
+                        documentKey = source.documentKey,
+                        displayName = source.displayName,
+                        uriString = source.uriString,
                     )
                     persistPositionNow()
 
@@ -430,28 +551,138 @@ class SignetViewModel @Inject constructor(
         persistPositionNow()
     }
 
-    fun toggleAutoCrop() {
-        val current = _readerState.value as? ReaderUiState.Ready ?: return
-        val nextEnabled = !current.autoCropEnabled
-        if (!nextEnabled) {
-            _readerState.update { st ->
-                val r = st as? ReaderUiState.Ready ?: return@update st
-                r.copy(autoCropEnabled = false, cropMargins = CropMargins.NONE)
-            }
-            persistPositionNow()
-            return
+    fun setCoverPageAlone(alone: Boolean) {
+        _readerState.update { state ->
+            val ready = state as? ReaderUiState.Ready ?: return@update state
+            ready.copy(
+                coverPageAlone = alone,
+                jumpRequestId = ready.jumpRequestId + 1,
+                jumpTargetPageIndex = ready.currentPageIndex,
+            )
         }
-        viewModelScope.launch {
-            val margins = current.session.detectCropMargins(current.currentPageIndex)
-            _readerState.update { st ->
-                val r = st as? ReaderUiState.Ready ?: return@update st
-                if (r.documentKey == current.documentKey) {
-                    r.copy(autoCropEnabled = true, cropMargins = margins)
+        persistPositionNow()
+    }
+
+    fun setCropMode(mode: CropMode) {
+        val current = _readerState.value as? ReaderUiState.Ready ?: return
+        when (mode) {
+            CropMode.NONE -> {
+                _readerState.update { st ->
+                    val r = st as? ReaderUiState.Ready ?: return@update st
+                    r.copy(cropMode = CropMode.NONE)
+                }
+                persistPositionNow()
+            }
+            CropMode.MANUAL -> {
+                _readerState.update { st ->
+                    val r = st as? ReaderUiState.Ready ?: return@update st
+                    val existing = r.evenOddCropState.manualMargins
+                    val seeded = if (existing.isActive) {
+                        existing
+                    } else {
+                        CropMargins(left = 0.06f, top = 0.06f, right = 0.06f, bottom = 0.06f)
+                    }
+                    r.copy(
+                        cropMode = CropMode.MANUAL,
+                        evenOddCropState = r.evenOddCropState.copy(manualMargins = seeded),
+                    )
+                }
+                persistPositionNow()
+            }
+            CropMode.AUTO_UNIFORM, CropMode.AUTO_EVEN_ODD -> {
+                val alreadyDetected = current.evenOddCropState.uniformMargins.isActive ||
+                    current.evenOddCropState.oddMargins.isActive ||
+                    current.evenOddCropState.evenMargins.isActive
+                if (alreadyDetected) {
+                    _readerState.update { st ->
+                        val r = st as? ReaderUiState.Ready ?: return@update st
+                        r.copy(cropMode = mode)
+                    }
+                    persistPositionNow()
                 } else {
-                    st
+                    viewModelScope.launch {
+                        val detected = current.session.detectEvenOddCropMargins(current.currentPageIndex)
+                        _readerState.update { st ->
+                            val r = st as? ReaderUiState.Ready ?: return@update st
+                            if (r.documentKey == current.documentKey) {
+                                r.copy(
+                                    cropMode = mode,
+                                    evenOddCropState = detected.copy(
+                                        manualMargins = r.evenOddCropState.manualMargins,
+                                    ),
+                                )
+                            } else {
+                                st
+                            }
+                        }
+                        persistPositionNow()
+                    }
                 }
             }
-            persistPositionNow()
+        }
+    }
+
+    fun updateManualCrop(margins: CropMargins) {
+        val clamped = CropMargins(
+            left = margins.left.coerceIn(0f, 0.35f),
+            top = margins.top.coerceIn(0f, 0.35f),
+            right = margins.right.coerceIn(0f, 0.35f),
+            bottom = margins.bottom.coerceIn(0f, 0.35f),
+        )
+        _readerState.update { st ->
+            val r = st as? ReaderUiState.Ready ?: return@update st
+            r.copy(
+                cropMode = CropMode.MANUAL,
+                evenOddCropState = r.evenOddCropState.copy(manualMargins = clamped),
+            )
+        }
+        schedulePersistPosition()
+    }
+
+    fun updateScanEnhancement(contrast: Float, gamma: Float) {
+        val next = ScanEnhancement(
+            contrast = contrast.coerceIn(ScanEnhancement.MIN_CONTRAST, ScanEnhancement.MAX_CONTRAST),
+            gamma = gamma.coerceIn(ScanEnhancement.MIN_GAMMA, ScanEnhancement.MAX_GAMMA),
+        )
+        _readerState.update { st ->
+            val r = st as? ReaderUiState.Ready ?: return@update st
+            r.copy(scanEnhancement = next)
+        }
+        schedulePersistPosition()
+    }
+
+    fun resetScanEnhancement() {
+        _readerState.update { st ->
+            val r = st as? ReaderUiState.Ready ?: return@update st
+            r.copy(scanEnhancement = ScanEnhancement.DEFAULT)
+        }
+        persistPositionNow()
+    }
+
+    fun toggleReflow() {
+        _readerState.update { st ->
+            val r = st as? ReaderUiState.Ready ?: return@update st
+            r.copy(
+                reflowEnabled = !r.reflowEnabled,
+                textSelection = null,
+            )
+        }
+    }
+
+    fun ensurePhotoRegionsLoaded(pageIndex: Int) {
+        val current = _readerState.value as? ReaderUiState.Ready ?: return
+        if (current.pageTheme != PageTheme.SMART_DARK && current.pageTheme != PageTheme.OLED_BLACK) return
+        if (!settings.value.preservePhotosInDark) return
+        if (pageIndex in current.photoRegionsByPage || pageIndex in photoScanRequested) return
+        photoScanRequested += pageIndex
+        val docKey = current.documentKey
+        viewModelScope.launch {
+            val regions = current.session.detectPhotoRegions(pageIndex)
+            _readerState.update { st ->
+                val r = st as? ReaderUiState.Ready ?: return@update st
+                if (r.documentKey != docKey) return@update st
+                r.copy(photoRegionsByPage = r.photoRegionsByPage + (pageIndex to regions))
+            }
         }
     }
 
@@ -501,6 +732,7 @@ class SignetViewModel @Inject constructor(
     fun updateSearchQuery(query: String) {
         val current = _readerState.value as? ReaderUiState.Ready ?: return
         searchJob?.cancel()
+        val startPage = current.currentPageIndex
         _readerState.update { state ->
             val r = state as? ReaderUiState.Ready ?: return@update state
             r.copy(
@@ -508,6 +740,8 @@ class SignetViewModel @Inject constructor(
                     isActive = true,
                     query = query,
                     matches = emptyList(),
+                    totalMatchCount = 0,
+                    isCapped = false,
                     activeIndex = 0,
                     scannedPages = 0,
                     totalPages = r.pageCount,
@@ -519,25 +753,32 @@ class SignetViewModel @Inject constructor(
 
         searchJob = viewModelScope.launch {
             delay(220L)
-            var jumpedToFirst = false
-            current.session.searchStreaming(query).collect { prog ->
+            val accumulator = SearchBatchAccumulator(startPageIndex = startPage)
+            current.session.searchStreaming(query = query, startPageIndex = startPage).collect { batch ->
+                val update = accumulator.appendBatch(batch.newMatches)
+                val jumpIdx = update.firstJumpMatchIndex
                 _readerState.update { st ->
                     val r = st as? ReaderUiState.Ready ?: return@update st
                     if (r.documentKey != current.documentKey) return@update st
-                    val nextActive = r.search.activeIndex.coerceIn(0, (prog.matches.size - 1).coerceAtLeast(0))
+                    val nextActive = when {
+                        jumpIdx != null -> jumpIdx
+                        else -> r.search.activeIndex.coerceIn(0, (update.displayedMatches.size - 1).coerceAtLeast(0))
+                    }
                     r.copy(
                         search = r.search.copy(
-                            matches = prog.matches,
+                            matches = update.displayedMatches,
+                            totalMatchCount = update.totalMatchCount,
+                            isCapped = update.isCapped,
                             activeIndex = nextActive,
-                            scannedPages = prog.scannedPages,
-                            totalPages = prog.totalPages,
-                            isComplete = prog.isComplete,
+                            scannedPages = batch.scannedPages,
+                            totalPages = batch.totalPages,
+                            isComplete = batch.isComplete,
                         ),
                     )
                 }
-                if (!jumpedToFirst && prog.matches.isNotEmpty()) {
-                    jumpedToFirst = true
-                    navigateToPage(prog.matches.first().pageIndex, recordJumpHistory = true)
+                if (jumpIdx != null) {
+                    val targetPage = update.displayedMatches[jumpIdx].pageIndex
+                    navigateToPage(targetPage, recordJumpHistory = true)
                 }
             }
         }
@@ -616,6 +857,14 @@ class SignetViewModel @Inject constructor(
         viewModelScope.launch { settingsRepo.setManualBrightness(value) }
     }
 
+    fun setPreservePhotosInDark(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setPreservePhotosInDark(enabled) }
+    }
+
+    fun setReflowFontScalePercent(percent: Int) {
+        viewModelScope.launch { settingsRepo.setReflowFontScalePercent(percent) }
+    }
+
     fun flushPosition() {
         persistPositionNow()
     }
@@ -640,6 +889,7 @@ class SignetViewModel @Inject constructor(
                 documentKey = ready.documentKey,
                 displayName = ready.displayName,
                 uriString = ready.uriString,
+                isUriPersistable = ready.isUriPersistable,
                 pageIndex = ready.currentPageIndex,
                 pageCount = ready.pageCount,
                 zoomScale = lastZoom,
@@ -647,8 +897,12 @@ class SignetViewModel @Inject constructor(
                 normalizedOffsetY = lastNormY,
                 pageTheme = ready.pageTheme,
                 scrollMode = ready.scrollMode,
-                autoCropEnabled = ready.autoCropEnabled,
+                autoCropEnabled = ready.cropMode != CropMode.NONE,
+                cropMode = ready.cropMode,
+                manualCrop = ready.evenOddCropState.manualMargins,
                 horizontalLockEnabled = ready.horizontalLockEnabled,
+                coverPageAlone = ready.coverPageAlone,
+                scanEnhancement = ready.scanEnhancement,
                 lastOpenedEpochMs = System.currentTimeMillis(),
             ),
         )
@@ -656,6 +910,7 @@ class SignetViewModel @Inject constructor(
 
     private fun closeCurrentDocument() {
         searchJob?.cancel()
+        photoScanRequested.clear()
         tileCache.clear()
         runCatching { activeSession?.close() }
         activeSession = null

@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -39,6 +40,7 @@ import com.gabrielifrim.signet.core.ui.component.SignetIcon
 import com.gabrielifrim.signet.core.ui.component.SignetIconButton
 import com.gabrielifrim.signet.core.ui.component.SignetIconKind
 import com.gabrielifrim.signet.core.ui.component.SignetPrimaryButton
+import com.gabrielifrim.signet.core.ui.component.SignetSecondaryButton
 import com.gabrielifrim.signet.core.ui.theme.SignetShapes
 import com.gabrielifrim.signet.core.ui.theme.SignetSpacing
 import com.gabrielifrim.signet.core.ui.theme.SignetTheme
@@ -49,9 +51,11 @@ fun HomeScreen(
     activeTab: HomeTab,
     recentPositions: List<ReadingPosition>,
     favoritePositions: List<ReadingPosition>,
+    openTabsCount: Int,
     showMissingFileNotice: Boolean,
     onSelectTab: (HomeTab) -> Unit,
     onOpenPdfClick: () -> Unit,
+    onResumeOpenTabs: () -> Unit,
     onOpenRecentClick: (ReadingPosition) -> Unit,
     onToggleFavorite: (ReadingPosition) -> Unit,
     onOpenSettingsClick: () -> Unit,
@@ -115,6 +119,16 @@ fun HomeScreen(
             onClick = onOpenPdfClick,
             modifier = Modifier.fillMaxWidth(),
         )
+
+        if (openTabsCount > 0) {
+            Spacer(Modifier.height(SignetSpacing.sm))
+            SignetSecondaryButton(
+                label = pluralStringResource(R.plurals.home_resume_tabs, openTabsCount, openTabsCount),
+                icon = SignetIconKind.DoublePage,
+                onClick = onResumeOpenTabs,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
 
         if (showMissingFileNotice) {
             Spacer(Modifier.height(SignetSpacing.md))
@@ -288,6 +302,13 @@ private fun RecentDocumentRow(
                 ),
                 style = t.folio.copy(color = p.textSecondary),
             )
+            if (!position.isUriPersistable) {
+                Spacer(Modifier.height(2.dp))
+                BasicText(
+                    text = stringResource(R.string.home_recent_transient),
+                    style = t.caption.copy(color = p.accentSecondary),
+                )
+            }
         }
         SignetIconButton(
             icon = if (position.isFavorite) SignetIconKind.StarFilled else SignetIconKind.StarOutline,

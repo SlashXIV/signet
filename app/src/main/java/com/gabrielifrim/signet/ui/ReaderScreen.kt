@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -60,6 +61,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
@@ -89,12 +91,17 @@ import com.gabrielifrim.signet.ReaderUiState
 import com.gabrielifrim.signet.core.domain.ColumnZoomMath
 import com.gabrielifrim.signet.core.domain.ContinuousLayoutPlanner
 import com.gabrielifrim.signet.core.domain.CropMargins
+import com.gabrielifrim.signet.core.domain.DoublePagePlanner
 import com.gabrielifrim.signet.core.domain.NormalizedRect
+import com.gabrielifrim.signet.core.domain.OpenTabEntry
 import com.gabrielifrim.signet.core.domain.PageSizePx
+import com.gabrielifrim.signet.core.domain.PageTheme
 import com.gabrielifrim.signet.core.domain.ScrollMode
+import com.gabrielifrim.signet.core.domain.SpreadSlotRect
 import com.gabrielifrim.signet.core.domain.TextSelection
 import com.gabrielifrim.signet.core.domain.TileCoord
 import com.gabrielifrim.signet.core.domain.TileGridPlanner
+import com.gabrielifrim.signet.core.domain.TileRect
 import com.gabrielifrim.signet.core.domain.TileRequest
 import com.gabrielifrim.signet.core.domain.ViewportMath
 import com.gabrielifrim.signet.core.domain.ViewportState
@@ -117,6 +124,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 private val MarkerYellowHighlight = Color(0x99FFF176)
@@ -124,19 +134,25 @@ private val MarkerYellowHighlight = Color(0x99FFF176)
 @Composable
 fun ReaderScreen(
     state: ReaderUiState,
+    openTabs: List<OpenTabEntry>,
+    preservePhotosInDark: Boolean,
     tileCache: TileBitmapCache,
     thumbnailCache: ThumbnailDiskCache,
     bookmarkedPages: Set<Int>,
     onBackClick: () -> Unit,
     onOpenAnotherPdf: () -> Unit,
+    onSelectTab: (String) -> Unit,
+    onCloseTab: (String) -> Unit,
     onSubmitPassword: (String) -> Unit,
     onNavigateToPage: (pageIndex: Int, recordJumpHistory: Boolean) -> Unit,
     onPopJumpHistory: () -> Unit,
     onViewportChanged: (pageIndex: Int, zoom: Float, normX: Float, normY: Float) -> Unit,
     onConsumeRestoredHint: () -> Unit,
     onToggleBars: () -> Unit,
-    onToggleAutoCrop: () -> Unit,
+    onOpenCropSheet: () -> Unit,
     onToggleHorizontalLock: () -> Unit,
+    onToggleReflow: () -> Unit,
+    onRequestPhotoRegions: (Int) -> Unit,
     onOpenOutline: () -> Unit,
     onOpenBookmarks: () -> Unit,
     onOpenThumbnails: () -> Unit,
@@ -236,17 +252,24 @@ fun ReaderScreen(
         is ReaderUiState.Ready -> {
             ReaderReadyContent(
                 state = state,
+                openTabs = openTabs,
+                preservePhotosInDark = preservePhotosInDark,
                 tileCache = tileCache,
                 thumbnailCache = thumbnailCache,
                 bookmarkedPages = bookmarkedPages,
                 onBackClick = onBackClick,
+                onOpenAnotherPdf = onOpenAnotherPdf,
+                onSelectTab = onSelectTab,
+                onCloseTab = onCloseTab,
                 onNavigateToPage = onNavigateToPage,
                 onPopJumpHistory = onPopJumpHistory,
                 onViewportChanged = onViewportChanged,
                 onConsumeRestoredHint = onConsumeRestoredHint,
                 onToggleBars = onToggleBars,
-                onToggleAutoCrop = onToggleAutoCrop,
+                onOpenCropSheet = onOpenCropSheet,
                 onToggleHorizontalLock = onToggleHorizontalLock,
+                onToggleReflow = onToggleReflow,
+                onRequestPhotoRegions = onRequestPhotoRegions,
                 onOpenOutline = onOpenOutline,
                 onOpenBookmarks = onOpenBookmarks,
                 onOpenThumbnails = onOpenThumbnails,
@@ -269,17 +292,24 @@ fun ReaderScreen(
 @Composable
 private fun ReaderReadyContent(
     state: ReaderUiState.Ready,
+    openTabs: List<OpenTabEntry>,
+    preservePhotosInDark: Boolean,
     tileCache: TileBitmapCache,
     thumbnailCache: ThumbnailDiskCache,
     bookmarkedPages: Set<Int>,
     onBackClick: () -> Unit,
+    onOpenAnotherPdf: () -> Unit,
+    onSelectTab: (String) -> Unit,
+    onCloseTab: (String) -> Unit,
     onNavigateToPage: (pageIndex: Int, recordJumpHistory: Boolean) -> Unit,
     onPopJumpHistory: () -> Unit,
     onViewportChanged: (pageIndex: Int, zoom: Float, normX: Float, normY: Float) -> Unit,
     onConsumeRestoredHint: () -> Unit,
     onToggleBars: () -> Unit,
-    onToggleAutoCrop: () -> Unit,
+    onOpenCropSheet: () -> Unit,
     onToggleHorizontalLock: () -> Unit,
+    onToggleReflow: () -> Unit,
+    onRequestPhotoRegions: (Int) -> Unit,
     onOpenOutline: () -> Unit,
     onOpenBookmarks: () -> Unit,
     onOpenThumbnails: () -> Unit,
@@ -305,7 +335,7 @@ private fun ReaderReadyContent(
     val vpW = viewportSize.width.toFloat()
     val vpH = viewportSize.height.toFloat()
 
-    // État partagé de zoom/pan (continu vertical ou page par page)
+    // État partagé de zoom/pan (continu vertical, page par page ou double page)
     var zoom by remember(state.documentKey) { mutableFloatStateOf(1f) }
     var scrollY by remember(state.documentKey) { mutableFloatStateOf(0f) }
     var offsetX by remember(state.documentKey) { mutableFloatStateOf(0f) }
@@ -319,20 +349,67 @@ private fun ReaderReadyContent(
     var scrubbingPageIndex by remember { mutableStateOf<Int?>(null) }
     var scrubPreviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
-    val activeCrop = if (state.autoCropEnabled) state.cropMargins else CropMargins.NONE
     val pageGapPx = 22f
-    val topBarClearancePx = (vpH * 0.11f).coerceIn(0f, 310f)
+    val topBarClearancePx = if (openTabs.isNotEmpty()) {
+        (vpH * 0.14f).coerceIn(0f, 380f)
+    } else {
+        (vpH * 0.11f).coerceIn(0f, 310f)
+    }
     val currentPageSize = state.pageSizesPx.getOrElse(state.currentPageIndex) { PageSizePx(1280, 1810) }
 
-    val continuousLayout = remember(state.pageSizesPx, vpW, vpH, zoom, activeCrop) {
-        ContinuousLayoutPlanner.buildLayout(
+    fun cropForPage(pageIndex: Int): CropMargins =
+        state.evenOddCropState.marginsForPage(pageIndex, state.cropMode)
+
+    val continuousLayout = remember(
+        state.pageSizesPx,
+        vpW,
+        vpH,
+        zoom,
+        state.cropMode,
+        state.evenOddCropState,
+        topBarClearancePx,
+    ) {
+        ContinuousLayoutPlanner.buildLayoutWithPerPageCrop(
             pageSizes = state.pageSizesPx,
             viewportWidthPx = vpW,
             zoom = zoom,
             pageGapPx = pageGapPx,
-            cropMargins = activeCrop,
+            cropForPage = { idx -> state.evenOddCropState.marginsForPage(idx, state.cropMode) },
             topPaddingPx = topBarClearancePx,
         )
+    }
+
+    // Double page (paysage) : planches de 1 ou 2 pages avec option couverture seule
+    val spreads = remember(state.pageCount, state.coverPageAlone) {
+        DoublePagePlanner.buildSpreads(state.pageCount, state.coverPageAlone)
+    }
+    val currentSpreadIndex = remember(spreads, state.currentPageIndex) {
+        DoublePagePlanner.spreadIndexForPage(spreads, state.currentPageIndex)
+    }
+    val currentSpread = spreads.getOrNull(currentSpreadIndex)
+    val spreadSlots = remember(
+        state.scrollMode,
+        currentSpread,
+        state.pageSizesPx,
+        vpW,
+        vpH,
+        zoom,
+        offsetX,
+        singlePageOffsetY,
+    ) {
+        if (state.scrollMode == ScrollMode.DOUBLE_PAGE_LANDSCAPE && currentSpread != null && vpW > 0f && vpH > 0f) {
+            DoublePagePlanner.layoutSpread(
+                spread = currentSpread,
+                pageSizes = state.pageSizesPx,
+                viewportWidthPx = vpW,
+                viewportHeightPx = vpH,
+                zoom = zoom,
+                offsetX = offsetX,
+                offsetY = singlePageOffsetY,
+            )
+        } else {
+            emptyList()
+        }
     }
 
     // Reprise exacte ou saut programmé (sommaire, signet, lien interne, recherche, scrubber, Retour p. X)
@@ -347,39 +424,47 @@ private fun ReaderReadyContent(
         val hint = state.restoredHint
         if (hint != null) {
             zoom = hint.zoomScale.coerceIn(ViewportMath.MIN_ZOOM, ViewportMath.MAX_ZOOM)
-            val updatedLayout = ContinuousLayoutPlanner.buildLayout(
+            val updatedLayout = ContinuousLayoutPlanner.buildLayoutWithPerPageCrop(
                 pageSizes = state.pageSizesPx,
                 viewportWidthPx = vpW,
                 zoom = zoom,
                 pageGapPx = pageGapPx,
-                cropMargins = activeCrop,
+                cropForPage = { idx -> state.evenOddCropState.marginsForPage(idx, state.cropMode) },
                 topPaddingPx = topBarClearancePx,
             )
-            if (state.scrollMode == ScrollMode.CONTINUOUS_VERTICAL) {
-                val baseTop = ContinuousLayoutPlanner.scrollYForPage(
-                    layout = updatedLayout,
-                    pageIndex = state.jumpTargetPageIndex,
-                    viewportHeightPx = vpH,
-                    topPaddingPx = vpH * 0.08f,
-                )
-                val slotH = updatedLayout.slots.getOrNull(state.jumpTargetPageIndex)?.heightPx ?: 0f
-                val extraY = hint.normalizedOffsetY.coerceIn(0f, 1f) * slotH * 0.5f
-                scrollY = ContinuousLayoutPlanner.clampScrollY(updatedLayout, baseTop + extraY, vpH)
-                val maxX = ((updatedLayout.maxPageWidthPx * activeCrop.visibleWidthFraction - vpW) / 2f)
-                    .coerceAtLeast(0f)
-                offsetX = if (state.horizontalLockEnabled) 0f else hint.normalizedOffsetX.coerceIn(-1f, 1f) * maxX
-            } else {
-                val restored = ViewportMath.fromNormalizedOffsets(
-                    zoom = zoom,
-                    normalizedOffsetX = hint.normalizedOffsetX,
-                    normalizedOffsetY = hint.normalizedOffsetY,
-                    pageWidth = currentPageSize.widthPx.toFloat(),
-                    pageHeight = currentPageSize.heightPx.toFloat(),
-                    viewportWidth = vpW,
-                    viewportHeight = vpH,
-                )
-                offsetX = if (state.horizontalLockEnabled) 0f else restored.offsetX
-                singlePageOffsetY = restored.offsetY
+            when (state.scrollMode) {
+                ScrollMode.CONTINUOUS_VERTICAL -> {
+                    val baseTop = ContinuousLayoutPlanner.scrollYForPage(
+                        layout = updatedLayout,
+                        pageIndex = state.jumpTargetPageIndex,
+                        viewportHeightPx = vpH,
+                        topPaddingPx = vpH * 0.08f,
+                    )
+                    val slotH = updatedLayout.slots.getOrNull(state.jumpTargetPageIndex)?.heightPx ?: 0f
+                    val extraY = hint.normalizedOffsetY.coerceIn(0f, 1f) * slotH * 0.5f
+                    scrollY = ContinuousLayoutPlanner.clampScrollY(updatedLayout, baseTop + extraY, vpH)
+                    val sampleCrop = cropForPage(state.jumpTargetPageIndex)
+                    val maxX = ((updatedLayout.maxPageWidthPx * sampleCrop.visibleWidthFraction - vpW) / 2f)
+                        .coerceAtLeast(0f)
+                    offsetX = if (state.horizontalLockEnabled) 0f else hint.normalizedOffsetX.coerceIn(-1f, 1f) * maxX
+                }
+                ScrollMode.SINGLE_PAGE -> {
+                    val restored = ViewportMath.fromNormalizedOffsets(
+                        zoom = zoom,
+                        normalizedOffsetX = hint.normalizedOffsetX,
+                        normalizedOffsetY = hint.normalizedOffsetY,
+                        pageWidth = currentPageSize.widthPx.toFloat(),
+                        pageHeight = currentPageSize.heightPx.toFloat(),
+                        viewportWidth = vpW,
+                        viewportHeight = vpH,
+                    )
+                    offsetX = if (state.horizontalLockEnabled) 0f else restored.offsetX
+                    singlePageOffsetY = restored.offsetY
+                }
+                ScrollMode.DOUBLE_PAGE_LANDSCAPE -> {
+                    offsetX = 0f
+                    singlePageOffsetY = 0f
+                }
             }
             onConsumeRestoredHint()
         } else if (state.scrollMode == ScrollMode.CONTINUOUS_VERTICAL) {
@@ -393,7 +478,7 @@ private fun ReaderReadyContent(
                 layout = continuousLayout,
                 offsetX = offsetX,
                 viewportWidthPx = vpW,
-                cropMargins = activeCrop,
+                cropMargins = cropForPage(state.jumpTargetPageIndex),
                 horizontalLock = state.horizontalLockEnabled,
             )
         } else {
@@ -410,7 +495,7 @@ private fun ReaderReadyContent(
     }
 
     // Pages visibles (avec 1 page de préchargement au-dessus / en dessous pour le passe 1)
-    val visibleSlots = remember(continuousLayout, scrollY, vpH, state.scrollMode, state.currentPageIndex) {
+    val visibleSlots = remember(continuousLayout, scrollY, vpH, state.scrollMode) {
         if (state.scrollMode == ScrollMode.CONTINUOUS_VERTICAL) {
             ContinuousLayoutPlanner.visiblePages(continuousLayout, scrollY, vpH, bufferPx = vpH * 0.35f)
         } else {
@@ -418,18 +503,52 @@ private fun ReaderReadyContent(
         }
     }
 
-    val basePageIndices = remember(visibleSlots, state.scrollMode, state.currentPageIndex, state.pageCount) {
-        if (state.scrollMode == ScrollMode.CONTINUOUS_VERTICAL) {
-            val core = visibleSlots.map { it.pageIndex }
-            val minP = ((core.minOrNull() ?: state.currentPageIndex) - 1).coerceAtLeast(0)
-            val maxP = ((core.maxOrNull() ?: state.currentPageIndex) + 1).coerceAtMost(state.pageCount - 1)
-            (minP..maxP).toList()
-        } else {
-            listOfNotNull(
-                state.currentPageIndex,
-                (state.currentPageIndex + 1).takeIf { it < state.pageCount },
-                (state.currentPageIndex - 1).takeIf { it >= 0 },
-            )
+    val visiblePageIndices = remember(state.scrollMode, visibleSlots, currentSpread, state.currentPageIndex) {
+        when (state.scrollMode) {
+            ScrollMode.CONTINUOUS_VERTICAL -> visibleSlots.map { it.pageIndex }
+            ScrollMode.DOUBLE_PAGE_LANDSCAPE -> currentSpread?.pages ?: listOf(state.currentPageIndex)
+            ScrollMode.SINGLE_PAGE -> listOf(state.currentPageIndex)
+        }
+    }
+
+    // Préservation sélective des photos : analyse paresseuse des pages visibles en mode sombre / OLED
+    LaunchedEffect(state.documentKey, visiblePageIndices, state.pageTheme, preservePhotosInDark) {
+        if ((state.pageTheme == PageTheme.SMART_DARK || state.pageTheme == PageTheme.OLED_BLACK) &&
+            preservePhotosInDark
+        ) {
+            visiblePageIndices.forEach { idx -> onRequestPhotoRegions(idx) }
+        }
+    }
+
+    val basePageIndices = remember(
+        visibleSlots,
+        state.scrollMode,
+        state.currentPageIndex,
+        state.pageCount,
+        spreads,
+        currentSpreadIndex,
+    ) {
+        when (state.scrollMode) {
+            ScrollMode.CONTINUOUS_VERTICAL -> {
+                val core = visibleSlots.map { it.pageIndex }
+                val minP = ((core.minOrNull() ?: state.currentPageIndex) - 1).coerceAtLeast(0)
+                val maxP = ((core.maxOrNull() ?: state.currentPageIndex) + 1).coerceAtMost(state.pageCount - 1)
+                (minP..maxP).toList()
+            }
+            ScrollMode.DOUBLE_PAGE_LANDSCAPE -> {
+                val list = ArrayList<Int>(6)
+                spreads.getOrNull(currentSpreadIndex)?.pages?.let { list += it }
+                spreads.getOrNull(currentSpreadIndex + 1)?.pages?.let { list += it }
+                spreads.getOrNull(currentSpreadIndex - 1)?.pages?.let { list += it }
+                list.distinct()
+            }
+            ScrollMode.SINGLE_PAGE -> {
+                listOfNotNull(
+                    state.currentPageIndex,
+                    (state.currentPageIndex + 1).takeIf { it < state.pageCount },
+                    (state.currentPageIndex - 1).takeIf { it >= 0 },
+                )
+            }
         }
     }
 
@@ -453,59 +572,68 @@ private fun ReaderReadyContent(
         }
     }
 
-    // Calcul des tuiles visibles (mode continu ou page par page)
+    // Calcul des tuiles visibles (continu, page par page ou double page paysage)
     val plannedTiles: List<TileRequest> = remember(
         state.scrollMode,
         continuousLayout,
+        spreadSlots,
         scrollY,
         offsetX,
         singlePageOffsetY,
         vpW,
         vpH,
         zoom,
-        activeCrop,
+        state.cropMode,
+        state.evenOddCropState,
         state.currentPageIndex,
         currentPageSize,
     ) {
         if (vpW <= 0f || vpH <= 0f) {
             emptyList()
-        } else if (state.scrollMode == ScrollMode.CONTINUOUS_VERTICAL) {
-            ContinuousLayoutPlanner.planVisibleTiles(
-                layout = continuousLayout,
-                scrollY = scrollY,
-                offsetX = offsetX,
-                viewportWidthPx = vpW,
-                viewportHeightPx = vpH,
-                cropMargins = activeCrop,
-                tileSizePx = TileGridPlanner.DEFAULT_TILE_SIZE_PX,
-                prefetchRing = 1,
-            )
         } else {
-            val (scaledW, scaledH) = ViewportMath.scaledPageSize(
-                pageWidth = currentPageSize.widthPx.toFloat(),
-                pageHeight = currentPageSize.heightPx.toFloat(),
-                viewportWidth = vpW,
-                viewportHeight = vpH,
-                zoom = zoom,
-            )
-            val tSize = TileGridPlanner.computeQuantizedTargetSize(scaledW, scaledH)
-            TileGridPlanner.planVisibleTiles(
-                pageIndex = state.currentPageIndex,
-                targetSize = tSize,
-                scaledPageWidthPx = scaledW,
-                scaledPageHeightPx = scaledH,
-                viewportWidthPx = vpW,
-                viewportHeightPx = vpH,
-                offsetX = offsetX,
-                offsetY = singlePageOffsetY,
-                tileSizePx = TileGridPlanner.DEFAULT_TILE_SIZE_PX,
-                prefetchRing = 1,
-            )
+            when (state.scrollMode) {
+                ScrollMode.CONTINUOUS_VERTICAL -> ContinuousLayoutPlanner.planVisibleTiles(
+                    layout = continuousLayout,
+                    scrollY = scrollY,
+                    offsetX = offsetX,
+                    viewportWidthPx = vpW,
+                    viewportHeightPx = vpH,
+                    tileSizePx = TileGridPlanner.DEFAULT_TILE_SIZE_PX,
+                    prefetchRing = 1,
+                    cropForPage = { idx -> state.evenOddCropState.marginsForPage(idx, state.cropMode) },
+                )
+                ScrollMode.DOUBLE_PAGE_LANDSCAPE -> planSpreadTiles(
+                    spreadSlots = spreadSlots,
+                    viewportWidthPx = vpW,
+                    viewportHeightPx = vpH,
+                )
+                ScrollMode.SINGLE_PAGE -> {
+                    val (scaledW, scaledH) = ViewportMath.scaledPageSize(
+                        pageWidth = currentPageSize.widthPx.toFloat(),
+                        pageHeight = currentPageSize.heightPx.toFloat(),
+                        viewportWidth = vpW,
+                        viewportHeight = vpH,
+                        zoom = zoom,
+                    )
+                    val tSize = TileGridPlanner.computeQuantizedTargetSize(scaledW, scaledH)
+                    TileGridPlanner.planVisibleTiles(
+                        pageIndex = state.currentPageIndex,
+                        targetSize = tSize,
+                        scaledPageWidthPx = scaledW,
+                        scaledPageHeightPx = scaledH,
+                        viewportWidthPx = vpW,
+                        viewportHeightPx = vpH,
+                        offsetX = offsetX,
+                        offsetY = singlePageOffsetY,
+                        tileSizePx = TileGridPlanner.DEFAULT_TILE_SIZE_PX,
+                        prefetchRing = 1,
+                    )
+                }
+            }
         }
     }
 
-    // CORRECTION J2 : clé = l'ensemble des TileCoord visibles, JAMAIS les offsets bruts.
-    // Tant que le pan reste dans la même cellule 512 px, cet effet ne redémarre pas.
+    // Clé = ensemble des TileCoord visibles (J2) : pas de redémarrage durant un pan dans la même cellule
     val visibleTileKeys: Set<TileCoord> = remember(plannedTiles) {
         plannedTiles.mapTo(LinkedHashSet(plannedTiles.size)) { it.coord }
     }
@@ -525,7 +653,6 @@ private fun ReaderReadyContent(
                     tileRenderRevision++
                 }
             } catch (_: CancellationException) {
-                // La tuile déjà entrée en natif a quand même été mise en cache (NonCancellable)
                 tileRenderRevision++
                 break
             }
@@ -554,111 +681,152 @@ private fun ReaderReadyContent(
     // États frais pour le bloc pointerInput sans le redémarrer à chaque image
     val stateRef by rememberUpdatedState(state)
     val layoutRef by rememberUpdatedState(continuousLayout)
-    val cropRef by rememberUpdatedState(activeCrop)
+    val spreadsRef by rememberUpdatedState(spreads)
+    val spreadIdxRef by rememberUpdatedState(currentSpreadIndex)
+    val spreadSlotsRef by rememberUpdatedState(spreadSlots)
+    val topClearanceRef by rememberUpdatedState(topBarClearancePx)
     val vpWRef by rememberUpdatedState(vpW)
     val vpHRef by rememberUpdatedState(vpH)
 
     fun publishViewport(newZoom: Float, newScrollY: Float, newOffsetX: Float, newSingleY: Float) {
         val cur = stateRef
-        if (cur.scrollMode == ScrollMode.CONTINUOUS_VERTICAL) {
-            val l = ContinuousLayoutPlanner.buildLayout(
-                pageSizes = cur.pageSizesPx,
-                viewportWidthPx = vpWRef,
-                zoom = newZoom,
-                pageGapPx = pageGapPx,
-                cropMargins = cropRef,
-                topPaddingPx = (vpHRef * 0.11f).coerceIn(0f, 310f),
-            )
-            val clampedY = ContinuousLayoutPlanner.clampScrollY(l, newScrollY, vpHRef)
-            val clampedX = ContinuousLayoutPlanner.clampOffsetX(
-                layout = l,
-                offsetX = newOffsetX,
-                viewportWidthPx = vpWRef,
-                cropMargins = cropRef,
-                horizontalLock = cur.horizontalLockEnabled,
-            )
-            zoom = newZoom
-            scrollY = clampedY
-            offsetX = clampedX
-            val page = ContinuousLayoutPlanner.currentPageIndex(l, clampedY, vpHRef)
-            val maxX = ((l.maxPageWidthPx * cropRef.visibleWidthFraction - vpWRef) / 2f).coerceAtLeast(0f)
-            val normX = if (maxX > 0f) (clampedX / maxX).coerceIn(-1f, 1f) else 0f
-            val slot = l.slots.getOrNull(page)
-            val normY = if (slot != null && slot.heightPx > 0f) {
-                ((clampedY - slot.topPx) / slot.heightPx).coerceIn(0f, 1f)
-            } else {
-                0f
+        when (cur.scrollMode) {
+            ScrollMode.CONTINUOUS_VERTICAL -> {
+                val l = ContinuousLayoutPlanner.buildLayoutWithPerPageCrop(
+                    pageSizes = cur.pageSizesPx,
+                    viewportWidthPx = vpWRef,
+                    zoom = newZoom,
+                    pageGapPx = pageGapPx,
+                    cropForPage = { idx -> cur.evenOddCropState.marginsForPage(idx, cur.cropMode) },
+                    topPaddingPx = topClearanceRef,
+                )
+                val clampedY = ContinuousLayoutPlanner.clampScrollY(l, newScrollY, vpHRef)
+                val page = ContinuousLayoutPlanner.currentPageIndex(l, clampedY, vpHRef)
+                val pageCrop = cur.evenOddCropState.marginsForPage(page, cur.cropMode)
+                val clampedX = ContinuousLayoutPlanner.clampOffsetX(
+                    layout = l,
+                    offsetX = newOffsetX,
+                    viewportWidthPx = vpWRef,
+                    cropMargins = pageCrop,
+                    horizontalLock = cur.horizontalLockEnabled,
+                )
+                zoom = newZoom
+                scrollY = clampedY
+                offsetX = clampedX
+                val maxX = ((l.maxPageWidthPx * pageCrop.visibleWidthFraction - vpWRef) / 2f).coerceAtLeast(0f)
+                val normX = if (maxX > 0f) (clampedX / maxX).coerceIn(-1f, 1f) else 0f
+                val slot = l.slots.getOrNull(page)
+                val normY = if (slot != null && slot.heightPx > 0f) {
+                    ((clampedY - slot.topPx) / slot.heightPx).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                onViewportChanged(page, newZoom, normX, normY)
             }
-            onViewportChanged(page, newZoom, normX, normY)
-        } else {
-            val pSize = cur.pageSizesPx.getOrElse(cur.currentPageIndex) { PageSizePx(1280, 1810) }
-            val (sW, sH) = ViewportMath.scaledPageSize(
-                pSize.widthPx.toFloat(),
-                pSize.heightPx.toFloat(),
-                vpWRef,
-                vpHRef,
-                newZoom,
-            )
-            val (cx, cy) = ViewportMath.clampOffsets(
-                offsetX = if (cur.horizontalLockEnabled) 0f else newOffsetX,
-                offsetY = newSingleY,
-                scaledPageWidth = sW,
-                scaledPageHeight = sH,
-                viewportWidth = vpWRef,
-                viewportHeight = vpHRef,
-            )
-            zoom = newZoom
-            offsetX = cx
-            singlePageOffsetY = cy
-            val (nx, ny) = ViewportMath.toNormalizedOffsets(
-                ViewportState(newZoom, cx, cy),
-                pSize.widthPx.toFloat(),
-                pSize.heightPx.toFloat(),
-                vpWRef,
-                vpHRef,
-            )
-            onViewportChanged(cur.currentPageIndex, newZoom, nx, ny)
+            ScrollMode.DOUBLE_PAGE_LANDSCAPE -> {
+                val sp = spreadsRef.getOrNull(spreadIdxRef)
+                val (sW, sH) = if (sp != null) {
+                    DoublePagePlanner.spreadCombinedSize(sp, cur.pageSizesPx, vpWRef, vpHRef, newZoom)
+                } else {
+                    vpWRef to vpHRef
+                }
+                val (cx, cy) = ViewportMath.clampOffsets(
+                    offsetX = if (cur.horizontalLockEnabled) 0f else newOffsetX,
+                    offsetY = newSingleY,
+                    scaledPageWidth = sW,
+                    scaledPageHeight = sH,
+                    viewportWidth = vpWRef,
+                    viewportHeight = vpHRef,
+                )
+                zoom = newZoom
+                offsetX = cx
+                singlePageOffsetY = cy
+                onViewportChanged(cur.currentPageIndex, newZoom, 0f, 0f)
+            }
+            ScrollMode.SINGLE_PAGE -> {
+                val pSize = cur.pageSizesPx.getOrElse(cur.currentPageIndex) { PageSizePx(1280, 1810) }
+                val (sW, sH) = ViewportMath.scaledPageSize(
+                    pSize.widthPx.toFloat(),
+                    pSize.heightPx.toFloat(),
+                    vpWRef,
+                    vpHRef,
+                    newZoom,
+                )
+                val (cx, cy) = ViewportMath.clampOffsets(
+                    offsetX = if (cur.horizontalLockEnabled) 0f else newOffsetX,
+                    offsetY = newSingleY,
+                    scaledPageWidth = sW,
+                    scaledPageHeight = sH,
+                    viewportWidth = vpWRef,
+                    viewportHeight = vpHRef,
+                )
+                zoom = newZoom
+                offsetX = cx
+                singlePageOffsetY = cy
+                val (nx, ny) = ViewportMath.toNormalizedOffsets(
+                    ViewportState(newZoom, cx, cy),
+                    pSize.widthPx.toFloat(),
+                    pSize.heightPx.toFloat(),
+                    vpWRef,
+                    vpHRef,
+                )
+                onViewportChanged(cur.currentPageIndex, newZoom, nx, ny)
+            }
         }
     }
 
     /** Convertit un point écran (px) en (pageIndex, normX [0..1], normY [0..1]). */
     fun screenPointToPageCoords(screenPos: Offset): Triple<Int, Float, Float>? {
         val cur = stateRef
-        val crop = cropRef
-        if (cur.scrollMode == ScrollMode.CONTINUOUS_VERTICAL) {
-            val l = layoutRef
-            val docY = screenPos.y + scrollY
-            val slot = l.slots.firstOrNull { docY in it.topPx..it.bottomPx } ?: return null
-            val fullW = slot.widthPx
-            val fullH = slot.heightPx / crop.visibleHeightFraction
-            val croppedW = fullW * crop.visibleWidthFraction
-            val croppedLeft = (vpWRef - croppedW) / 2f + offsetX
-            val fullLeft = croppedLeft - fullW * crop.left
-            val fullTop = (slot.topPx - scrollY) - fullH * crop.top
-            val nx = ((screenPos.x - fullLeft) / fullW).coerceIn(0f, 1f)
-            val ny = ((screenPos.y - fullTop) / fullH).coerceIn(0f, 1f)
-            return Triple(slot.pageIndex, nx, ny)
-        } else {
-            val pSize = cur.pageSizesPx.getOrElse(cur.currentPageIndex) { PageSizePx(1280, 1810) }
-            val (sW, sH) = ViewportMath.scaledPageSize(
-                pSize.widthPx.toFloat(),
-                pSize.heightPx.toFloat(),
-                vpWRef,
-                vpHRef,
-                zoom,
-            )
-            val pLeft = (vpWRef - sW) / 2f + offsetX
-            val pTop = (vpHRef - sH) / 2f + singlePageOffsetY
-            if (screenPos.x < pLeft || screenPos.x > pLeft + sW || screenPos.y < pTop || screenPos.y > pTop + sH) {
-                return null
+        return when (cur.scrollMode) {
+            ScrollMode.CONTINUOUS_VERTICAL -> {
+                val l = layoutRef
+                val docY = screenPos.y + scrollY
+                val slot = l.slots.firstOrNull { docY in it.topPx..it.bottomPx } ?: return null
+                val crop = cur.evenOddCropState.marginsForPage(slot.pageIndex, cur.cropMode)
+                val fullW = slot.widthPx
+                val fullH = slot.heightPx / crop.visibleHeightFraction
+                val croppedW = fullW * crop.visibleWidthFraction
+                val croppedLeft = (vpWRef - croppedW) / 2f + offsetX
+                val fullLeft = croppedLeft - fullW * crop.left
+                val fullTop = (slot.topPx - scrollY) - fullH * crop.top
+                val nx = ((screenPos.x - fullLeft) / fullW).coerceIn(0f, 1f)
+                val ny = ((screenPos.y - fullTop) / fullH).coerceIn(0f, 1f)
+                Triple(slot.pageIndex, nx, ny)
             }
-            val nx = ((screenPos.x - pLeft) / sW).coerceIn(0f, 1f)
-            val ny = ((screenPos.y - pTop) / sH).coerceIn(0f, 1f)
-            return Triple(cur.currentPageIndex, nx, ny)
+            ScrollMode.DOUBLE_PAGE_LANDSCAPE -> {
+                val hit = spreadSlotsRef.firstOrNull { s ->
+                    screenPos.x in s.leftPx..(s.leftPx + s.widthPx) &&
+                        screenPos.y in s.topPx..(s.topPx + s.heightPx)
+                } ?: return null
+                val nx = ((screenPos.x - hit.leftPx) / hit.widthPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                val ny = ((screenPos.y - hit.topPx) / hit.heightPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                Triple(hit.pageIndex, nx, ny)
+            }
+            ScrollMode.SINGLE_PAGE -> {
+                val pSize = cur.pageSizesPx.getOrElse(cur.currentPageIndex) { PageSizePx(1280, 1810) }
+                val (sW, sH) = ViewportMath.scaledPageSize(
+                    pSize.widthPx.toFloat(),
+                    pSize.heightPx.toFloat(),
+                    vpWRef,
+                    vpHRef,
+                    zoom,
+                )
+                val pLeft = (vpWRef - sW) / 2f + offsetX
+                val pTop = (vpHRef - sH) / 2f + singlePageOffsetY
+                if (screenPos.x < pLeft || screenPos.x > pLeft + sW || screenPos.y < pTop || screenPos.y > pTop + sH) {
+                    return null
+                }
+                val nx = ((screenPos.x - pLeft) / sW).coerceIn(0f, 1f)
+                val ny = ((screenPos.y - pTop) / sH).coerceIn(0f, 1f)
+                Triple(cur.currentPageIndex, nx, ny)
+            }
         }
     }
 
-    val pageThemeStyle = remember(state.pageTheme) { PageThemeFilter.styleFor(state.pageTheme) }
+    val pageThemeStyle = remember(state.pageTheme, state.scanEnhancement) {
+        PageThemeFilter.styleFor(state.pageTheme, state.scanEnhancement)
+    }
     val canvasDescription = stringResource(
         R.string.reader_page_canvas_description,
         state.currentPageIndex + 1,
@@ -731,33 +899,49 @@ private fun ReaderReadyContent(
                                     longPressJob.cancel()
                                 }
                                 val cur = stateRef
-                                if (cur.scrollMode == ScrollMode.CONTINUOUS_VERTICAL) {
-                                    val nextZoom = (zoom * zoomChange).coerceIn(ViewportMath.MIN_ZOOM, ViewportMath.MAX_ZOOM)
-                                    val ratio = if (zoom > 0f) nextZoom / zoom else 1f
-                                    val focalY = scrollY + centroid.y
-                                    val nextScrollY = focalY * ratio - centroid.y - panChange.y
-                                    val focalFromCenterX = centroid.x - vpWRef / 2f
-                                    val nextOffX = if (cur.horizontalLockEnabled) {
-                                        0f
-                                    } else {
-                                        (offsetX - focalFromCenterX) * ratio + focalFromCenterX + panChange.x
+                                when {
+                                    cur.scrollMode == ScrollMode.CONTINUOUS_VERTICAL -> {
+                                        val nextZoom = (zoom * zoomChange).coerceIn(ViewportMath.MIN_ZOOM, ViewportMath.MAX_ZOOM)
+                                        val ratio = if (zoom > 0f) nextZoom / zoom else 1f
+                                        val focalY = scrollY + centroid.y
+                                        val nextScrollY = focalY * ratio - centroid.y - panChange.y
+                                        val focalFromCenterX = centroid.x - vpWRef / 2f
+                                        val nextOffX = if (cur.horizontalLockEnabled) {
+                                            0f
+                                        } else {
+                                            (offsetX - focalFromCenterX) * ratio + focalFromCenterX + panChange.x
+                                        }
+                                        publishViewport(nextZoom, nextScrollY, nextOffX, 0f)
                                     }
-                                    publishViewport(nextZoom, nextScrollY, nextOffX, 0f)
-                                } else if (multiTouchUsed || zoom > 1.02f) {
-                                    val pSize = cur.pageSizesPx.getOrElse(cur.currentPageIndex) { PageSizePx(1280, 1810) }
-                                    val next = ViewportMath.applyTransform(
-                                        current = ViewportState(zoom, offsetX, singlePageOffsetY),
-                                        zoomFactor = zoomChange,
-                                        panX = if (cur.horizontalLockEnabled) 0f else panChange.x,
-                                        panY = panChange.y,
-                                        centroidX = centroid.x,
-                                        centroidY = centroid.y,
-                                        pageWidth = pSize.widthPx.toFloat(),
-                                        pageHeight = pSize.heightPx.toFloat(),
-                                        viewportWidth = vpWRef,
-                                        viewportHeight = vpHRef,
-                                    )
-                                    publishViewport(next.zoom, scrollY, next.offsetX, next.offsetY)
+                                    cur.scrollMode == ScrollMode.DOUBLE_PAGE_LANDSCAPE && (multiTouchUsed || zoom > 1.02f) -> {
+                                        val nextZoom = (zoom * zoomChange).coerceIn(ViewportMath.MIN_ZOOM, ViewportMath.MAX_ZOOM)
+                                        val ratio = if (zoom > 0f) nextZoom / zoom else 1f
+                                        val fx = centroid.x - vpWRef / 2f
+                                        val fy = centroid.y - vpHRef / 2f
+                                        val nextOffX = if (cur.horizontalLockEnabled) {
+                                            0f
+                                        } else {
+                                            (offsetX - fx) * ratio + fx + panChange.x
+                                        }
+                                        val nextOffY = (singlePageOffsetY - fy) * ratio + fy + panChange.y
+                                        publishViewport(nextZoom, scrollY, nextOffX, nextOffY)
+                                    }
+                                    cur.scrollMode == ScrollMode.SINGLE_PAGE && (multiTouchUsed || zoom > 1.02f) -> {
+                                        val pSize = cur.pageSizesPx.getOrElse(cur.currentPageIndex) { PageSizePx(1280, 1810) }
+                                        val next = ViewportMath.applyTransform(
+                                            current = ViewportState(zoom, offsetX, singlePageOffsetY),
+                                            zoomFactor = zoomChange,
+                                            panX = if (cur.horizontalLockEnabled) 0f else panChange.x,
+                                            panY = panChange.y,
+                                            centroidX = centroid.x,
+                                            centroidY = centroid.y,
+                                            pageWidth = pSize.widthPx.toFloat(),
+                                            pageHeight = pSize.heightPx.toFloat(),
+                                            viewportWidth = vpWRef,
+                                            viewportHeight = vpHRef,
+                                        )
+                                        publishViewport(next.zoom, scrollY, next.offsetX, next.offsetY)
+                                    }
                                 }
                                 event.changes.forEach { change ->
                                     if (change.positionChanged()) {
@@ -782,12 +966,10 @@ private fun ReaderReadyContent(
                                 lastTapTimeMs = 0L
                                 haptics.tick()
                                 if (zoom > 1.15f) {
-                                    // Retour au zoom 1x en conservant le point vertical courant
                                     val ratio = 1f / zoom
                                     val nextY = (scrollY + firstDown.position.y) * ratio - firstDown.position.y
                                     publishViewport(1f, nextY, 0f, 0f)
                                 } else {
-                                    // Double-tap intelligent sur la colonne de texte (repli 2,4x si page scannée)
                                     val hit = screenPointToPageCoords(firstDown.position)
                                     scope.launch {
                                         val colTarget = if (hit != null) {
@@ -799,7 +981,9 @@ private fun ReaderReadyContent(
                                         val targetZoom = colTarget?.zoom ?: ViewportMath.DOUBLE_TAP_ZOOM
                                         val ratio = targetZoom / zoom
                                         val nextY = (scrollY + firstDown.position.y) * ratio - firstDown.position.y
-                                        val targetOffsetX = if (colTarget != null && !cur.horizontalLockEnabled) {
+                                        val targetOffsetX = if (colTarget != null && !cur.horizontalLockEnabled &&
+                                            cur.scrollMode == ScrollMode.CONTINUOUS_VERTICAL
+                                        ) {
                                             val pageWAtZoom = vpWRef * targetZoom
                                             (0.5f - colTarget.centerNormX) * pageWAtZoom
                                         } else {
@@ -812,7 +996,6 @@ private fun ReaderReadyContent(
                             } else {
                                 lastTapTimeMs = nowMs
                                 lastTapPos = firstDown.position
-                                // Vérifie d'abord si le tap touche un lien interne ou externe du PDF
                                 val hit = screenPointToPageCoords(firstDown.position)
                                 if (hit != null) {
                                     scope.launch {
@@ -836,6 +1019,20 @@ private fun ReaderReadyContent(
                                     onToggleBars()
                                 }
                             }
+                        } else if (!multiTouchUsed && cur.scrollMode == ScrollMode.DOUBLE_PAGE_LANDSCAPE &&
+                            zoom <= 1.02f && abs(totalPan.x) > 100f && abs(totalPan.x) > abs(totalPan.y) * 1.2f
+                        ) {
+                            val spList = spreadsRef
+                            val idx = spreadIdxRef
+                            if (totalPan.x < 0f && idx + 1 < spList.size) {
+                                val nextPage = spList[idx + 1].leftPageIndex ?: cur.currentPageIndex
+                                haptics.tick()
+                                onNavigateToPage(nextPage, false)
+                            } else if (totalPan.x > 0f && idx > 0) {
+                                val prevPage = spList[idx - 1].leftPageIndex ?: 0
+                                haptics.tick()
+                                onNavigateToPage(prevPage, false)
+                            }
                         } else if (!multiTouchUsed && cur.scrollMode == ScrollMode.SINGLE_PAGE &&
                             zoom <= 1.02f && abs(totalPan.x) > 110f && abs(totalPan.x) > abs(totalPan.y) * 1.4f
                         ) {
@@ -847,12 +1044,14 @@ private fun ReaderReadyContent(
                                 onNavigateToPage(cur.currentPageIndex - 1, false)
                             }
                         } else if (!multiTouchUsed) {
-                            // Inertie 2D fluide 144 Hz (défilement continu ou pan zoomé)
                             val vel = tracker.calculateVelocity()
                             val vx = if (cur.horizontalLockEnabled) 0f else vel.x
                             val vy = vel.y
                             if (abs(vx) > 80f || abs(vy) > 80f) {
-                                val start = Offset(offsetX, if (cur.scrollMode == ScrollMode.CONTINUOUS_VERTICAL) scrollY else singlePageOffsetY)
+                                val start = Offset(
+                                    offsetX,
+                                    if (cur.scrollMode == ScrollMode.CONTINUOUS_VERTICAL) scrollY else singlePageOffsetY,
+                                )
                                 val anim = Animatable(start, Offset.VectorConverter)
                                 flingJob = scope.launch {
                                     var prev = start
@@ -878,92 +1077,143 @@ private fun ReaderReadyContent(
                     }
                 },
         ) {
-            // Observe les révisions de rendu sans relancer le pipeline
             @Suppress("UNUSED_EXPRESSION")
             tileRenderRevision
             @Suppress("UNUSED_EXPRESSION")
             baseRenderRevision
 
-            if (state.scrollMode == ScrollMode.CONTINUOUS_VERTICAL) {
-                for (slot in visibleSlots) {
-                    val fullW = slot.widthPx
-                    val fullH = slot.heightPx / activeCrop.visibleHeightFraction
-                    val croppedW = fullW * activeCrop.visibleWidthFraction
-                    val croppedLeft = (size.width - croppedW) / 2f + offsetX
-                    val slotTopScreen = slot.topPx - scrollY
-                    val fullLeft = croppedLeft - fullW * activeCrop.left
-                    val fullTop = slotTopScreen - fullH * activeCrop.top
-                    val tSize = TileGridPlanner.computeQuantizedTargetSize(fullW, fullH)
+            val preservePhotos = preservePhotosInDark &&
+                (state.pageTheme == PageTheme.SMART_DARK || state.pageTheme == PageTheme.OLED_BLACK)
 
-                    clipRect(
-                        left = croppedLeft,
-                        top = slotTopScreen,
-                        right = croppedLeft + croppedW,
-                        bottom = slotTopScreen + slot.heightPx,
-                    ) {
+            when (state.scrollMode) {
+                ScrollMode.CONTINUOUS_VERTICAL -> {
+                    for (slot in visibleSlots) {
+                        val crop = cropForPage(slot.pageIndex)
+                        val fullW = slot.widthPx
+                        val fullH = slot.heightPx / crop.visibleHeightFraction
+                        val croppedW = fullW * crop.visibleWidthFraction
+                        val croppedLeft = (size.width - croppedW) / 2f + offsetX
+                        val slotTopScreen = slot.topPx - scrollY
+                        val fullLeft = croppedLeft - fullW * crop.left
+                        val fullTop = slotTopScreen - fullH * crop.top
+                        val tSize = TileGridPlanner.computeQuantizedTargetSize(fullW, fullH)
+
+                        clipRect(
+                            left = croppedLeft,
+                            top = slotTopScreen,
+                            right = croppedLeft + croppedW,
+                            bottom = slotTopScreen + slot.heightPx,
+                        ) {
+                            drawPdfPage(
+                                pageIndex = slot.pageIndex,
+                                fullLeft = fullLeft,
+                                fullTop = fullTop,
+                                fullW = fullW,
+                                fullH = fullH,
+                                targetSize = tSize,
+                                tileCache = tileCache,
+                                pageBackground = pageThemeStyle.pageBackground,
+                                colorFilter = pageThemeStyle.colorFilter,
+                                photoColorFilter = pageThemeStyle.photoColorFilter,
+                                photoRegions = if (preservePhotos) {
+                                    state.photoRegionsByPage[slot.pageIndex].orEmpty()
+                                } else {
+                                    emptyList()
+                                },
+                                pageMatches = matchesByPage[slot.pageIndex].orEmpty(),
+                                activeMatch = activeSearchMatch,
+                                selection = state.textSelection?.takeIf { it.pageIndex == slot.pageIndex },
+                                accentColor = p.accent,
+                                isBookmarked = slot.pageIndex in bookmarkedPages,
+                            )
+                        }
+                        drawRect(
+                            color = p.rule,
+                            topLeft = Offset(croppedLeft, slotTopScreen),
+                            size = Size(croppedW, slot.heightPx),
+                            style = Stroke(width = 1.dp.toPx()),
+                        )
+                    }
+                }
+                ScrollMode.DOUBLE_PAGE_LANDSCAPE -> {
+                    for (slot in spreadSlots) {
+                        val tSize = TileGridPlanner.computeQuantizedTargetSize(slot.widthPx, slot.heightPx)
                         drawPdfPage(
                             pageIndex = slot.pageIndex,
-                            fullLeft = fullLeft,
-                            fullTop = fullTop,
-                            fullW = fullW,
-                            fullH = fullH,
+                            fullLeft = slot.leftPx,
+                            fullTop = slot.topPx,
+                            fullW = slot.widthPx,
+                            fullH = slot.heightPx,
                             targetSize = tSize,
                             tileCache = tileCache,
                             pageBackground = pageThemeStyle.pageBackground,
                             colorFilter = pageThemeStyle.colorFilter,
+                            photoColorFilter = pageThemeStyle.photoColorFilter,
+                            photoRegions = if (preservePhotos) {
+                                state.photoRegionsByPage[slot.pageIndex].orEmpty()
+                            } else {
+                                emptyList()
+                            },
                             pageMatches = matchesByPage[slot.pageIndex].orEmpty(),
                             activeMatch = activeSearchMatch,
                             selection = state.textSelection?.takeIf { it.pageIndex == slot.pageIndex },
                             accentColor = p.accent,
                             isBookmarked = slot.pageIndex in bookmarkedPages,
                         )
+                        drawRect(
+                            color = p.rule,
+                            topLeft = Offset(slot.leftPx, slot.topPx),
+                            size = Size(slot.widthPx, slot.heightPx),
+                            style = Stroke(width = 1.dp.toPx()),
+                        )
                     }
-                    drawRect(
-                        color = p.rule,
-                        topLeft = Offset(croppedLeft, slotTopScreen),
-                        size = Size(croppedW, slot.heightPx),
-                        style = Stroke(width = 1.dp.toPx()),
-                    )
                 }
-            } else {
-                val (sW, sH) = ViewportMath.scaledPageSize(
-                    currentPageSize.widthPx.toFloat(),
-                    currentPageSize.heightPx.toFloat(),
-                    size.width,
-                    size.height,
-                    zoom,
-                )
-                if (sW > 0f && sH > 0f) {
-                    val pLeft = (size.width - sW) / 2f + offsetX
-                    val pTop = (size.height - sH) / 2f + singlePageOffsetY
-                    val tSize = TileGridPlanner.computeQuantizedTargetSize(sW, sH)
-                    drawPdfPage(
-                        pageIndex = state.currentPageIndex,
-                        fullLeft = pLeft,
-                        fullTop = pTop,
-                        fullW = sW,
-                        fullH = sH,
-                        targetSize = tSize,
-                        tileCache = tileCache,
-                        pageBackground = pageThemeStyle.pageBackground,
-                        colorFilter = pageThemeStyle.colorFilter,
-                        pageMatches = matchesByPage[state.currentPageIndex].orEmpty(),
-                        activeMatch = activeSearchMatch,
-                        selection = state.textSelection?.takeIf { it.pageIndex == state.currentPageIndex },
-                        accentColor = p.accent,
-                        isBookmarked = state.currentPageIndex in bookmarkedPages,
+                ScrollMode.SINGLE_PAGE -> {
+                    val (sW, sH) = ViewportMath.scaledPageSize(
+                        currentPageSize.widthPx.toFloat(),
+                        currentPageSize.heightPx.toFloat(),
+                        size.width,
+                        size.height,
+                        zoom,
                     )
-                    drawRect(
-                        color = p.rule,
-                        topLeft = Offset(pLeft, pTop),
-                        size = Size(sW, sH),
-                        style = Stroke(width = 1.dp.toPx()),
-                    )
+                    if (sW > 0f && sH > 0f) {
+                        val pLeft = (size.width - sW) / 2f + offsetX
+                        val pTop = (size.height - sH) / 2f + singlePageOffsetY
+                        val tSize = TileGridPlanner.computeQuantizedTargetSize(sW, sH)
+                        drawPdfPage(
+                            pageIndex = state.currentPageIndex,
+                            fullLeft = pLeft,
+                            fullTop = pTop,
+                            fullW = sW,
+                            fullH = sH,
+                            targetSize = tSize,
+                            tileCache = tileCache,
+                            pageBackground = pageThemeStyle.pageBackground,
+                            colorFilter = pageThemeStyle.colorFilter,
+                            photoColorFilter = pageThemeStyle.photoColorFilter,
+                            photoRegions = if (preservePhotos) {
+                                state.photoRegionsByPage[state.currentPageIndex].orEmpty()
+                            } else {
+                                emptyList()
+                            },
+                            pageMatches = matchesByPage[state.currentPageIndex].orEmpty(),
+                            activeMatch = activeSearchMatch,
+                            selection = state.textSelection?.takeIf { it.pageIndex == state.currentPageIndex },
+                            accentColor = p.accent,
+                            isBookmarked = state.currentPageIndex in bookmarkedPages,
+                        )
+                        drawRect(
+                            color = p.rule,
+                            topLeft = Offset(pLeft, pTop),
+                            size = Size(sW, sH),
+                            style = Stroke(width = 1.dp.toPx()),
+                        )
+                    }
                 }
             }
         }
 
-        // Barre supérieure : mode normal ou barre de recherche intégrée (planche J0)
+        // Barre supérieure : mode normal (+ bande d'onglets persistés J3) ou barre de recherche
         AnimatedVisibility(
             visible = state.barsVisible || state.search.isActive,
             enter = fadeIn(SignetMotion.panelFloatSpec(motionLevel)) + slideInVertically(SignetMotion.panelIntOffsetSpec(motionLevel)) { -it },
@@ -982,6 +1232,27 @@ private fun ReaderReadyContent(
                 )
             } else {
                 val isBookmarked = state.currentPageIndex in bookmarkedPages
+                val folioText = if (state.scrollMode == ScrollMode.DOUBLE_PAGE_LANDSCAPE &&
+                    currentSpread != null &&
+                    currentSpread.leftPageIndex != null &&
+                    currentSpread.rightPageIndex != null
+                ) {
+                    stringResource(
+                        R.string.reader_spread_folio,
+                        currentSpread.leftPageIndex!! + 1,
+                        currentSpread.rightPageIndex!! + 1,
+                        state.pageCount,
+                        state.zoomPercent,
+                    )
+                } else {
+                    stringResource(
+                        R.string.reader_folio_zoom,
+                        state.currentPageIndex + 1,
+                        state.pageCount,
+                        state.zoomPercent,
+                    )
+                }
+
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1016,12 +1287,7 @@ private fun ReaderReadyContent(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             BasicText(
-                                text = stringResource(
-                                    R.string.reader_folio_zoom,
-                                    state.currentPageIndex + 1,
-                                    state.pageCount,
-                                    state.zoomPercent,
-                                ),
+                                text = folioText,
                                 style = t.folio.copy(color = p.textSecondary),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1042,6 +1308,15 @@ private fun ReaderReadyContent(
                             icon = SignetIconKind.Settings,
                             description = stringResource(R.string.reader_settings),
                             onClick = onOpenSettings,
+                        )
+                    }
+                    if (openTabs.isNotEmpty()) {
+                        OpenTabsStrip(
+                            tabs = openTabs,
+                            activeDocumentKey = state.documentKey,
+                            onSelectTab = onSelectTab,
+                            onCloseTab = onCloseTab,
+                            onAddTab = onOpenAnotherPdf,
                         )
                     }
                     Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(p.rule))
@@ -1147,7 +1422,7 @@ private fun ReaderReadyContent(
             }
         }
 
-        // Tiroir bas : résultats de recherche en flux OU dock bas (scrubber + 5 outils de la planche)
+        // Tiroir bas : résultats de recherche en flux OU dock bas (scrubber + 6 outils)
         AnimatedVisibility(
             visible = state.barsVisible || state.search.isActive,
             enter = fadeIn(SignetMotion.panelFloatSpec(motionLevel)) + slideInVertically(SignetMotion.panelIntOffsetSpec(motionLevel)) { it },
@@ -1163,8 +1438,9 @@ private fun ReaderReadyContent(
                 ReaderBottomDock(
                     currentPageIndex = state.currentPageIndex,
                     pageCount = state.pageCount,
-                    autoCropEnabled = state.autoCropEnabled,
+                    cropActive = state.isCropActive,
                     horizontalLockEnabled = state.horizontalLockEnabled,
+                    reflowEnabled = state.reflowEnabled,
                     onScrubPreview = { idx -> scrubbingPageIndex = idx },
                     onScrubCommit = { idx ->
                         scrubbingPageIndex = null
@@ -1173,19 +1449,143 @@ private fun ReaderReadyContent(
                     },
                     onOpenOutline = onOpenOutline,
                     onOpenThumbnails = onOpenThumbnails,
-                    onToggleAutoCrop = {
-                        haptics.tick()
-                        onToggleAutoCrop()
-                    },
+                    onOpenCropSheet = onOpenCropSheet,
                     onToggleHorizontalLock = {
                         haptics.tick()
                         onToggleHorizontalLock()
+                    },
+                    onToggleReflow = {
+                        haptics.tick()
+                        onToggleReflow()
                     },
                     onOpenPageThemes = onOpenPageThemes,
                 )
             }
         }
     }
+}
+
+/** Bandeau horizontal des onglets ouverts persistés (J3). */
+@Composable
+private fun OpenTabsStrip(
+    tabs: List<OpenTabEntry>,
+    activeDocumentKey: String,
+    onSelectTab: (String) -> Unit,
+    onCloseTab: (String) -> Unit,
+    onAddTab: () -> Unit,
+) {
+    val p = SignetTheme.palette
+    val t = SignetTheme.type
+    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(p.rule))
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = SignetSpacing.xs, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(SignetSpacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        tabs.forEach { tab ->
+            val isActive = tab.documentKey == activeDocumentKey
+            Row(
+                modifier = Modifier
+                    .heightIn(min = SignetSpacing.minTouch)
+                    .widthIn(max = 220.dp)
+                    .clip(SignetShapes.chip)
+                    .background(if (isActive) p.accentTint else p.background)
+                    .border(
+                        width = if (isActive) 1.5.dp else 1.dp,
+                        color = if (isActive) p.accent else p.rule,
+                        shape = SignetShapes.chip,
+                    )
+                    .clickable(role = Role.Tab) { onSelectTab(tab.documentKey) }
+                    .padding(start = SignetSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicText(
+                    text = tab.displayName,
+                    style = t.caption.copy(color = if (isActive) p.accent else p.text),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 152.dp),
+                )
+                SignetIconButton(
+                    icon = SignetIconKind.Close,
+                    description = stringResource(R.string.reader_tab_close, tab.displayName),
+                    onClick = { onCloseTab(tab.documentKey) },
+                )
+            }
+        }
+        SignetIconButton(
+            icon = SignetIconKind.Plus,
+            description = stringResource(R.string.reader_tab_add),
+            onClick = onAddTab,
+        )
+    }
+}
+
+private fun planSpreadTiles(
+    spreadSlots: List<SpreadSlotRect>,
+    viewportWidthPx: Float,
+    viewportHeightPx: Float,
+    tileSizePx: Int = TileGridPlanner.DEFAULT_TILE_SIZE_PX,
+    prefetchRing: Int = 1,
+): List<TileRequest> {
+    if (spreadSlots.isEmpty() || viewportWidthPx <= 0f || viewportHeightPx <= 0f) return emptyList()
+    val all = ArrayList<TileRequest>(spreadSlots.size * 6)
+    val screenCenterX = viewportWidthPx / 2f
+    val screenCenterY = viewportHeightPx / 2f
+
+    for (slot in spreadSlots) {
+        if (slot.widthPx <= 0f || slot.heightPx <= 0f) continue
+        val targetSize = TileGridPlanner.computeQuantizedTargetSize(slot.widthPx, slot.heightPx)
+        val scaleX = targetSize.widthPx / slot.widthPx
+        val scaleY = targetSize.heightPx / slot.heightPx
+
+        val clipLeft = maxOf(0f, slot.leftPx)
+        val clipRight = minOf(viewportWidthPx, slot.leftPx + slot.widthPx)
+        val clipTop = maxOf(0f, slot.topPx)
+        val clipBottom = minOf(viewportHeightPx, slot.topPx + slot.heightPx)
+        if (clipRight <= clipLeft || clipBottom <= clipTop) continue
+
+        val visLeft = ((clipLeft - slot.leftPx) * scaleX).coerceIn(0f, targetSize.widthPx.toFloat())
+        val visRight = ((clipRight - slot.leftPx) * scaleX).coerceIn(0f, targetSize.widthPx.toFloat())
+        val visTop = ((clipTop - slot.topPx) * scaleY).coerceIn(0f, targetSize.heightPx.toFloat())
+        val visBottom = ((clipBottom - slot.topPx) * scaleY).coerceIn(0f, targetSize.heightPx.toFloat())
+
+        val maxCol = ceil(targetSize.widthPx.toDouble() / tileSizePx).toInt() - 1
+        val maxRow = ceil(targetSize.heightPx.toDouble() / tileSizePx).toInt() - 1
+        val startCol = (floor(visLeft / tileSizePx).toInt() - prefetchRing).coerceIn(0, maxCol)
+        val endCol = (ceil(visRight / tileSizePx).toInt() - 1 + prefetchRing).coerceIn(0, maxCol)
+        val startRow = (floor(visTop / tileSizePx).toInt() - prefetchRing).coerceIn(0, maxRow)
+        val endRow = (ceil(visBottom / tileSizePx).toInt() - 1 + prefetchRing).coerceIn(0, maxRow)
+
+        for (row in startRow..endRow) {
+            val top = row * tileSizePx
+            val height = min(tileSizePx, targetSize.heightPx - top)
+            val cy = slot.topPx + (top + height / 2f) / scaleY
+            for (col in startCol..endCol) {
+                val left = col * tileSizePx
+                val width = min(tileSizePx, targetSize.widthPx - left)
+                val cx = slot.leftPx + (left + width / 2f) / scaleX
+                val dx = cx - screenCenterX
+                val dy = cy - screenCenterY
+                all += TileRequest(
+                    coord = TileCoord(
+                        pageIndex = slot.pageIndex,
+                        col = col,
+                        row = row,
+                        targetWidthPx = targetSize.widthPx,
+                        targetHeightPx = targetSize.heightPx,
+                    ),
+                    rect = TileRect(leftPx = left, topPx = top, widthPx = width, heightPx = height),
+                    priorityDistanceSq = dx * dx + dy * dy,
+                )
+            }
+        }
+    }
+    all.sortBy { it.priorityDistanceSq }
+    return all
 }
 
 private fun DrawScope.drawPdfPage(
@@ -1197,7 +1597,9 @@ private fun DrawScope.drawPdfPage(
     targetSize: PageSizePx,
     tileCache: TileBitmapCache,
     pageBackground: Color,
-    colorFilter: androidx.compose.ui.graphics.ColorFilter?,
+    colorFilter: ColorFilter?,
+    photoColorFilter: ColorFilter?,
+    photoRegions: List<NormalizedRect>,
     pageMatches: List<com.gabrielifrim.signet.core.domain.SearchMatch>,
     activeMatch: com.gabrielifrim.signet.core.domain.SearchMatch?,
     selection: TextSelection?,
@@ -1211,44 +1613,44 @@ private fun DrawScope.drawPdfPage(
         size = Size(fullW, fullH),
     )
 
-    // 2. Passe 1 : base basse définition immédiate
     val base = tileCache.getBasePage(pageIndex)
-    if (base != null && !base.isRecycled) {
-        drawImage(
-            image = base.asImageBitmap(),
-            dstOffset = IntOffset(fullLeft.roundToInt(), fullTop.roundToInt()),
-            dstSize = IntSize(fullW.roundToInt().coerceAtLeast(1), fullH.roundToInt().coerceAtLeast(1)),
-            colorFilter = colorFilter,
-            filterQuality = FilterQuality.Low,
-        )
-    }
-
-    // 3. Passe 2 : tuiles 512 px nettes à la densité réelle
-    val scaleX = fullW / targetSize.widthPx.toFloat()
-    val scaleY = fullH / targetSize.heightPx.toFloat()
     val cachedTiles = tileCache.snapshotTilesFor(
         pageIndex = pageIndex,
         targetWidthPx = targetSize.widthPx,
         targetHeightPx = targetSize.heightPx,
     )
-    cachedTiles.forEach { (coord, bmp) ->
-        if (!bmp.isRecycled) {
-            val tileLeftPx = coord.col * TileGridPlanner.DEFAULT_TILE_SIZE_PX
-            val tileTopPx = coord.row * TileGridPlanner.DEFAULT_TILE_SIZE_PX
-            val drawLeft = fullLeft + tileLeftPx * scaleX
-            val drawTop = fullTop + tileTopPx * scaleY
-            val drawW = bmp.width * scaleX
-            val drawH = bmp.height * scaleY
-            drawImage(
-                image = bmp.asImageBitmap(),
-                dstOffset = IntOffset(drawLeft.roundToInt(), drawTop.roundToInt()),
-                dstSize = IntSize(
-                    (drawW + 0.5f).roundToInt().coerceAtLeast(1),
-                    (drawH + 0.5f).roundToInt().coerceAtLeast(1),
-                ),
-                colorFilter = colorFilter,
-                filterQuality = FilterQuality.Medium,
-            )
+
+    // 2 & 3. Passe 1 (base) + Passe 2 (tuiles 512 px nettes) avec le thème de page
+    drawPageLayers(
+        base = base,
+        cachedTiles = cachedTiles,
+        fullLeft = fullLeft,
+        fullTop = fullTop,
+        fullW = fullW,
+        fullH = fullH,
+        targetSize = targetSize,
+        colorFilter = colorFilter,
+    )
+
+    // 3 bis. Préservation sélective des photographies en mode Sombre malin / Noir OLED (J3)
+    if (colorFilter != null && photoRegions.isNotEmpty()) {
+        for (region in photoRegions) {
+            val rl = fullLeft + region.left * fullW
+            val rt = fullTop + region.top * fullH
+            val rr = fullLeft + region.right * fullW
+            val rb = fullTop + region.bottom * fullH
+            clipRect(left = rl, top = rt, right = rr, bottom = rb) {
+                drawPageLayers(
+                    base = base,
+                    cachedTiles = cachedTiles,
+                    fullLeft = fullLeft,
+                    fullTop = fullTop,
+                    fullW = fullW,
+                    fullH = fullH,
+                    targetSize = targetSize,
+                    colorFilter = photoColorFilter,
+                )
+            }
         }
     }
 
@@ -1286,6 +1688,49 @@ private fun DrawScope.drawPdfPage(
     }
 }
 
+private fun DrawScope.drawPageLayers(
+    base: Bitmap?,
+    cachedTiles: Map<TileCoord, Bitmap>,
+    fullLeft: Float,
+    fullTop: Float,
+    fullW: Float,
+    fullH: Float,
+    targetSize: PageSizePx,
+    colorFilter: ColorFilter?,
+) {
+    if (base != null && !base.isRecycled) {
+        drawImage(
+            image = base.asImageBitmap(),
+            dstOffset = IntOffset(fullLeft.roundToInt(), fullTop.roundToInt()),
+            dstSize = IntSize(fullW.roundToInt().coerceAtLeast(1), fullH.roundToInt().coerceAtLeast(1)),
+            colorFilter = colorFilter,
+            filterQuality = FilterQuality.Low,
+        )
+    }
+    val scaleX = fullW / targetSize.widthPx.toFloat()
+    val scaleY = fullH / targetSize.heightPx.toFloat()
+    cachedTiles.forEach { (coord, bmp) ->
+        if (!bmp.isRecycled) {
+            val tileLeftPx = coord.col * TileGridPlanner.DEFAULT_TILE_SIZE_PX
+            val tileTopPx = coord.row * TileGridPlanner.DEFAULT_TILE_SIZE_PX
+            val drawLeft = fullLeft + tileLeftPx * scaleX
+            val drawTop = fullTop + tileTopPx * scaleY
+            val drawW = bmp.width * scaleX
+            val drawH = bmp.height * scaleY
+            drawImage(
+                image = bmp.asImageBitmap(),
+                dstOffset = IntOffset(drawLeft.roundToInt(), drawTop.roundToInt()),
+                dstSize = IntSize(
+                    (drawW + 0.5f).roundToInt().coerceAtLeast(1),
+                    (drawH + 0.5f).roundToInt().coerceAtLeast(1),
+                ),
+                colorFilter = colorFilter,
+                filterQuality = FilterQuality.Medium,
+            )
+        }
+    }
+}
+
 private fun DrawScope.drawNormalizedHighlight(
     rect: NormalizedRect,
     pageLeft: Float,
@@ -1309,14 +1754,16 @@ private fun DrawScope.drawNormalizedHighlight(
 private fun ReaderBottomDock(
     currentPageIndex: Int,
     pageCount: Int,
-    autoCropEnabled: Boolean,
+    cropActive: Boolean,
     horizontalLockEnabled: Boolean,
+    reflowEnabled: Boolean,
     onScrubPreview: (Int) -> Unit,
     onScrubCommit: (Int) -> Unit,
     onOpenOutline: () -> Unit,
     onOpenThumbnails: () -> Unit,
-    onToggleAutoCrop: () -> Unit,
+    onOpenCropSheet: () -> Unit,
     onToggleHorizontalLock: () -> Unit,
+    onToggleReflow: () -> Unit,
     onOpenPageThemes: () -> Unit,
 ) {
     val p = SignetTheme.palette
@@ -1339,7 +1786,6 @@ private fun ReaderBottomDock(
     ) {
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(p.rule))
 
-        // Barre de défilement rapide avec aperçu miniature
         val scrubberDesc = stringResource(R.string.reader_scrubber_description)
         Row(
             modifier = Modifier
@@ -1409,7 +1855,7 @@ private fun ReaderBottomDock(
             )
         }
 
-        // Rangée de 5 outils fidèle à la planche (Sommaire, Pages, Marges, Axe, Thème)
+        // Rangée d'outils : Sommaire, Pages, Marges, Axe, Texte (Reflow), Thème
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1436,9 +1882,9 @@ private fun ReaderBottomDock(
                 icon = SignetIconKind.CropMargins,
                 label = stringResource(R.string.reader_crop),
                 description = stringResource(R.string.reader_crop_desc),
-                active = autoCropEnabled,
+                active = cropActive,
                 useSecondaryAccent = true,
-                onClick = onToggleAutoCrop,
+                onClick = onOpenCropSheet,
             )
             DockToolButton(
                 icon = SignetIconKind.AxisLock,
@@ -1447,6 +1893,14 @@ private fun ReaderBottomDock(
                 active = horizontalLockEnabled,
                 useSecondaryAccent = true,
                 onClick = onToggleHorizontalLock,
+            )
+            DockToolButton(
+                icon = SignetIconKind.TextReflow,
+                label = stringResource(R.string.reader_reflow),
+                description = stringResource(R.string.reader_reflow_desc),
+                active = reflowEnabled,
+                useSecondaryAccent = true,
+                onClick = onToggleReflow,
             )
             DockToolButton(
                 icon = SignetIconKind.PageTheme,
@@ -1599,6 +2053,7 @@ private fun SearchResultsDrawer(
     } else {
         100
     }
+    val totalCount = maxOf(search.totalMatchCount, search.matches.size)
 
     Column(
         modifier = Modifier
@@ -1617,15 +2072,24 @@ private fun SearchResultsDrawer(
         ) {
             BasicText(
                 text = if (search.isComplete) {
-                    pluralStringResource(R.plurals.search_summary_done, search.matches.size, search.matches.size)
+                    pluralStringResource(R.plurals.search_summary_done, totalCount, totalCount)
                 } else {
-                    pluralStringResource(R.plurals.search_summary_running, search.matches.size, search.matches.size, pct)
+                    pluralStringResource(R.plurals.search_summary_running, totalCount, totalCount, pct)
                 },
                 style = t.eyebrow.copy(color = p.textSecondary),
+                modifier = Modifier.weight(1f),
             )
             BasicText(
                 text = stringResource(R.string.reader_zoom_percent, pct),
                 style = t.folio.copy(color = p.accent),
+            )
+        }
+
+        if (search.isCapped) {
+            BasicText(
+                text = stringResource(R.string.search_capped_notice, search.matches.size, totalCount),
+                style = t.caption.copy(color = p.accentSecondary),
+                modifier = Modifier.padding(horizontal = SignetSpacing.md, vertical = 2.dp),
             )
         }
 
@@ -1641,7 +2105,7 @@ private fun SearchResultsDrawer(
                     .fillMaxWidth()
                     .heightIn(max = 220.dp),
             ) {
-                itemsIndexed(search.matches.take(200)) { idx, match ->
+                itemsIndexed(search.matches) { idx, match ->
                     val isActive = idx == search.activeIndex
                     Row(
                         modifier = Modifier

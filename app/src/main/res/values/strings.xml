@@ -14,6 +14,11 @@
     <string name="home_offline_badge" formatted="false">100\u202F% hors ligne · Zéro permission réseau</string>
     <string name="home_recent_meta">Page %1$d / %2$d · %3$d\u202F%%</string>
     <string name="home_recent_missing">Ce fichier n’est plus accessible directement. Sélectionnez-le à nouveau.</string>
+    <string name="home_recent_transient">Accès temporaire · à rouvrir</string>
+    <plurals name="home_resume_tabs">
+        <item quantity="one">Reprendre %1$d onglet ouvert</item>
+        <item quantity="other">Reprendre %1$d onglets ouverts</item>
+    </plurals>
     <string name="home_favorite_add">Ajouter aux favoris</string>
     <string name="home_favorite_remove">Retirer des favoris</string>
 
@@ -26,9 +31,14 @@
     <string name="reader_outline">Sommaire</string>
     <string name="reader_pages">Pages</string>
     <string name="reader_crop">Marges</string>
-    <string name="reader_crop_desc">Recadrage automatique des marges</string>
+    <string name="reader_crop_desc">Recadrage des marges</string>
     <string name="reader_axis_lock">Axe</string>
     <string name="reader_axis_lock_desc">Verrouiller le défilement horizontal</string>
+    <string name="reader_reflow">Texte</string>
+    <string name="reader_reflow_desc">Mode texte adapté à la taille de police</string>
+    <string name="reader_tab_close">Fermer l’onglet %1$s</string>
+    <string name="reader_tab_add">Ouvrir un nouvel onglet</string>
+    <string name="reader_spread_folio">Pages %1$d–%2$d / %3$d · %4$d\u202F%%</string>
     <string name="reader_folio_zoom">%1$d / %2$d · %3$d\u202F%%</string>
     <string name="reader_zoom_percent">%1$d\u202F%%</string>
     <string name="reader_return_to_page">Retour p.\u202F%1$d</string>
@@ -83,6 +93,7 @@
     <string name="search_prev">Occurrence précédente</string>
     <string name="search_next">Occurrence suivante</string>
     <string name="search_badge">%1$d / %2$d</string>
+    <string name="search_capped_notice" tools:ignore="PluralsCandidate">%1$d premières occurrences sur %2$d</string>
     <plurals name="search_summary_running">
         <item quantity="one">%1$d occurrence · %2$d\u202F%%</item>
         <item quantity="other">%1$d occurrences · %2$d\u202F%%</item>
@@ -109,6 +120,39 @@
     <string name="page_theme_smart_dark_desc">Inversion douce qui préserve la teinte des couleurs.</string>
     <string name="page_theme_oled_title">Noir OLED</string>
     <string name="page_theme_oled_desc">Fond noir absolu et encre douce sans traînage OLED.</string>
+    <string name="page_theme_preserve_photos">Préserver les photos</string>
+    <string name="page_theme_preserve_photos_desc">Conserve les couleurs d’origine des photographies en mode sombre.</string>
+    <string name="page_theme_scan_section">Scans · Contraste et gamma</string>
+    <string name="page_theme_contrast_label">Contraste</string>
+    <string name="page_theme_gamma_label">Gamma</string>
+    <string name="page_theme_scan_reset">Réinitialiser</string>
+    <string name="page_theme_factor_value">%1$.2f×</string>
+    <string name="page_theme_contrast_slider_desc">Curseur de contraste pour les scans</string>
+    <string name="page_theme_gamma_slider_desc">Curseur de gamma pour les scans</string>
+
+    <string name="crop_sheet_title">Recadrage des marges</string>
+    <string name="crop_sheet_subtitle">Rogne les marges blanches sans altérer le fichier PDF.</string>
+    <string name="crop_mode_none">Aucun</string>
+    <string name="crop_mode_auto_uniform">Auto uniforme</string>
+    <string name="crop_mode_auto_even_odd">Auto pair / impair</string>
+    <string name="crop_mode_manual">Manuel</string>
+    <string name="crop_manual_section">Marges manuelles</string>
+    <string name="crop_edge_left">Gauche</string>
+    <string name="crop_edge_right">Droite</string>
+    <string name="crop_edge_top">Haut</string>
+    <string name="crop_edge_bottom">Bas</string>
+    <string name="crop_percent_value">%1$d\u202F%%</string>
+    <string name="crop_slider_desc">Marge %1$s</string>
+
+    <string name="reflow_title">Mode texte</string>
+    <string name="reflow_back_to_pdf">Vue PDF</string>
+    <string name="reflow_empty_page">Cette page ne contient pas de texte extractible (page scannée ou illustration).</string>
+    <string name="reflow_prev_page">Page précédente</string>
+    <string name="reflow_next_page">Page suivante</string>
+    <string name="reflow_page_counter">Page %1$d / %2$d</string>
+    <string name="reflow_font_smaller">Réduire le texte</string>
+    <string name="reflow_font_larger">Agrandir le texte</string>
+    <string name="reflow_scale_value">%1$d\u202F%%</string>
 
     <string name="settings_title">Réglages</string>
     <string name="settings_appearance_label">Apparence de l’atelier</string>
@@ -118,6 +162,10 @@
     <string name="settings_scroll_mode_label">Mode de défilement</string>
     <string name="settings_scroll_continuous">Continu vertical</string>
     <string name="settings_scroll_single">Page par page</string>
+    <string name="settings_scroll_double">Double page (paysage)</string>
+    <string name="settings_cover_alone_label">Page de couverture seule</string>
+    <string name="settings_cover_alone_yes">Seule</string>
+    <string name="settings_cover_alone_no">En paire</string>
     <string name="settings_keep_screen_on_label">Écran toujours allumé en lecture</string>
     <string name="settings_keep_screen_on_yes">Activé</string>
     <string name="settings_keep_screen_on_no">Désactivé</string>

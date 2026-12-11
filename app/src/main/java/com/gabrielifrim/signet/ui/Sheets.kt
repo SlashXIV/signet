@@ -39,7 +39,10 @@ import androidx.compose.ui.unit.dp
 import com.gabrielifrim.signet.R
 import com.gabrielifrim.signet.core.data.SignetUserSettings
 import com.gabrielifrim.signet.core.domain.AppThemeMode
+import com.gabrielifrim.signet.core.domain.CropMargins
+import com.gabrielifrim.signet.core.domain.CropMode
 import com.gabrielifrim.signet.core.domain.PageTheme
+import com.gabrielifrim.signet.core.domain.ScanEnhancement
 import com.gabrielifrim.signet.core.domain.ScrollMode
 import com.gabrielifrim.signet.core.ui.component.SignetBottomSheet
 import com.gabrielifrim.signet.core.ui.component.SignetChoiceChip
@@ -53,7 +56,12 @@ import kotlin.math.roundToInt
 @Composable
 fun PageThemesSheet(
     currentTheme: PageTheme,
+    preservePhotosInDark: Boolean,
+    scanEnhancement: ScanEnhancement,
     onSelectTheme: (PageTheme) -> Unit,
+    onTogglePreservePhotos: (Boolean) -> Unit,
+    onChangeScanEnhancement: (contrast: Float, gamma: Float) -> Unit,
+    onResetScanEnhancement: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val p = SignetTheme.palette
@@ -105,6 +113,267 @@ fun PageThemesSheet(
                 swatchInk = Color(0xFFD8D8D8),
                 isSelected = currentTheme == PageTheme.OLED_BLACK,
                 onClick = { onSelectTheme(PageTheme.OLED_BLACK) },
+            )
+
+            // Préservation sélective des photos en mode sombre / OLED (J3)
+            if (currentTheme == PageTheme.SMART_DARK || currentTheme == PageTheme.OLED_BLACK) {
+                Spacer(Modifier.height(SignetSpacing.xs))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = SignetSpacing.minTouch)
+                        .clip(SignetShapes.card)
+                        .background(if (preservePhotosInDark) p.secondaryTint else p.background)
+                        .border(
+                            width = if (preservePhotosInDark) 1.5.dp else 1.dp,
+                            color = if (preservePhotosInDark) p.accentSecondary else p.rule,
+                            shape = SignetShapes.card,
+                        )
+                        .semantics { selected = preservePhotosInDark }
+                        .clickable(role = Role.Switch) { onTogglePreservePhotos(!preservePhotosInDark) }
+                        .padding(SignetSpacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        BasicText(
+                            text = stringResource(R.string.page_theme_preserve_photos),
+                            style = t.action.copy(
+                                color = if (preservePhotosInDark) p.accentSecondary else p.text,
+                            ),
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        BasicText(
+                            text = stringResource(R.string.page_theme_preserve_photos_desc),
+                            style = t.caption.copy(color = p.textSecondary),
+                        )
+                    }
+                    Spacer(Modifier.width(SignetSpacing.sm))
+                    BasicText(
+                        text = stringResource(
+                            if (preservePhotosInDark) R.string.settings_keep_screen_on_yes else R.string.settings_keep_screen_on_no,
+                        ),
+                        style = t.folio.copy(
+                            color = if (preservePhotosInDark) p.accentSecondary else p.textSecondary,
+                        ),
+                    )
+                }
+            }
+
+            // Réglage contraste & gamma pour les PDF scannés (J3)
+            Spacer(Modifier.height(SignetSpacing.sm))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                BasicText(
+                    text = stringResource(R.string.page_theme_scan_section),
+                    style = t.section.copy(color = p.text),
+                    modifier = Modifier.weight(1f),
+                )
+                if (!scanEnhancement.isDefault) {
+                    SignetSecondaryButton(
+                        label = stringResource(R.string.page_theme_scan_reset),
+                        onClick = onResetScanEnhancement,
+                    )
+                }
+            }
+
+            SignetValueSliderRow(
+                label = stringResource(R.string.page_theme_contrast_label),
+                valueText = stringResource(R.string.page_theme_factor_value, scanEnhancement.contrast),
+                sliderDescription = stringResource(R.string.page_theme_contrast_slider_desc),
+                fraction = ((scanEnhancement.contrast - ScanEnhancement.MIN_CONTRAST) /
+                    (ScanEnhancement.MAX_CONTRAST - ScanEnhancement.MIN_CONTRAST)).coerceIn(0f, 1f),
+                active = !scanEnhancement.isDefault,
+                onFractionChange = { f ->
+                    val nextC = ScanEnhancement.MIN_CONTRAST +
+                        f * (ScanEnhancement.MAX_CONTRAST - ScanEnhancement.MIN_CONTRAST)
+                    onChangeScanEnhancement(nextC, scanEnhancement.gamma)
+                },
+            )
+
+            SignetValueSliderRow(
+                label = stringResource(R.string.page_theme_gamma_label),
+                valueText = stringResource(R.string.page_theme_factor_value, scanEnhancement.gamma),
+                sliderDescription = stringResource(R.string.page_theme_gamma_slider_desc),
+                fraction = ((scanEnhancement.gamma - ScanEnhancement.MIN_GAMMA) /
+                    (ScanEnhancement.MAX_GAMMA - ScanEnhancement.MIN_GAMMA)).coerceIn(0f, 1f),
+                active = !scanEnhancement.isDefault,
+                onFractionChange = { f ->
+                    val nextG = ScanEnhancement.MIN_GAMMA +
+                        f * (ScanEnhancement.MAX_GAMMA - ScanEnhancement.MIN_GAMMA)
+                    onChangeScanEnhancement(scanEnhancement.contrast, nextG)
+                },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CropSheet(
+    cropMode: CropMode,
+    manualCrop: CropMargins,
+    onSelectCropMode: (CropMode) -> Unit,
+    onChangeManualCrop: (CropMargins) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val p = SignetTheme.palette
+    val t = SignetTheme.type
+
+    SignetBottomSheet(
+        title = stringResource(R.string.crop_sheet_title),
+        closeDescription = stringResource(R.string.sheet_close),
+        onDismiss = onDismiss,
+    ) {
+        Column(modifier = Modifier.navigationBarsPadding()) {
+            BasicText(
+                text = stringResource(R.string.crop_sheet_subtitle),
+                style = t.caption.copy(color = p.textSecondary),
+            )
+            Spacer(Modifier.height(SignetSpacing.md))
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(SignetSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(SignetSpacing.sm),
+            ) {
+                SignetChoiceChip(
+                    label = stringResource(R.string.crop_mode_none),
+                    isSelected = cropMode == CropMode.NONE,
+                    onClick = { onSelectCropMode(CropMode.NONE) },
+                )
+                SignetChoiceChip(
+                    label = stringResource(R.string.crop_mode_auto_uniform),
+                    isSelected = cropMode == CropMode.AUTO_UNIFORM,
+                    onClick = { onSelectCropMode(CropMode.AUTO_UNIFORM) },
+                )
+                SignetChoiceChip(
+                    label = stringResource(R.string.crop_mode_auto_even_odd),
+                    isSelected = cropMode == CropMode.AUTO_EVEN_ODD,
+                    onClick = { onSelectCropMode(CropMode.AUTO_EVEN_ODD) },
+                )
+                SignetChoiceChip(
+                    label = stringResource(R.string.crop_mode_manual),
+                    isSelected = cropMode == CropMode.MANUAL,
+                    onClick = { onSelectCropMode(CropMode.MANUAL) },
+                )
+            }
+
+            if (cropMode == CropMode.MANUAL) {
+                Spacer(Modifier.height(SignetSpacing.lg))
+                BasicText(
+                    text = stringResource(R.string.crop_manual_section),
+                    style = t.section.copy(color = p.text),
+                )
+                Spacer(Modifier.height(SignetSpacing.xs))
+
+                val maxEdge = 0.35f
+                val leftLbl = stringResource(R.string.crop_edge_left)
+                val rightLbl = stringResource(R.string.crop_edge_right)
+                val topLbl = stringResource(R.string.crop_edge_top)
+                val bottomLbl = stringResource(R.string.crop_edge_bottom)
+
+                SignetValueSliderRow(
+                    label = leftLbl,
+                    valueText = stringResource(R.string.crop_percent_value, (manualCrop.left * 100f).roundToInt()),
+                    sliderDescription = stringResource(R.string.crop_slider_desc, leftLbl),
+                    fraction = (manualCrop.left / maxEdge).coerceIn(0f, 1f),
+                    active = true,
+                    onFractionChange = { f -> onChangeManualCrop(manualCrop.copy(left = f * maxEdge)) },
+                )
+                SignetValueSliderRow(
+                    label = rightLbl,
+                    valueText = stringResource(R.string.crop_percent_value, (manualCrop.right * 100f).roundToInt()),
+                    sliderDescription = stringResource(R.string.crop_slider_desc, rightLbl),
+                    fraction = (manualCrop.right / maxEdge).coerceIn(0f, 1f),
+                    active = true,
+                    onFractionChange = { f -> onChangeManualCrop(manualCrop.copy(right = f * maxEdge)) },
+                )
+                SignetValueSliderRow(
+                    label = topLbl,
+                    valueText = stringResource(R.string.crop_percent_value, (manualCrop.top * 100f).roundToInt()),
+                    sliderDescription = stringResource(R.string.crop_slider_desc, topLbl),
+                    fraction = (manualCrop.top / maxEdge).coerceIn(0f, 1f),
+                    active = true,
+                    onFractionChange = { f -> onChangeManualCrop(manualCrop.copy(top = f * maxEdge)) },
+                )
+                SignetValueSliderRow(
+                    label = bottomLbl,
+                    valueText = stringResource(R.string.crop_percent_value, (manualCrop.bottom * 100f).roundToInt()),
+                    sliderDescription = stringResource(R.string.crop_slider_desc, bottomLbl),
+                    fraction = (manualCrop.bottom / maxEdge).coerceIn(0f, 1f),
+                    active = true,
+                    onFractionChange = { f -> onChangeManualCrop(manualCrop.copy(bottom = f * maxEdge)) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SignetValueSliderRow(
+    label: String,
+    valueText: String,
+    sliderDescription: String,
+    fraction: Float,
+    active: Boolean,
+    onFractionChange: (Float) -> Unit,
+) {
+    val p = SignetTheme.palette
+    val t = SignetTheme.type
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            BasicText(text = label, style = t.caption.copy(color = p.text))
+            BasicText(
+                text = valueText,
+                style = t.folio.copy(color = if (active) p.accent else p.textSecondary),
+            )
+        }
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(SignetSpacing.minTouch)
+                .semantics { contentDescription = sliderDescription }
+                .pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        val f = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        onFractionChange(f)
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures { change, _ ->
+                        val f = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        onFractionChange(f)
+                    }
+                },
+        ) {
+            val cy = size.height / 2f
+            val trackH = 6.dp.toPx()
+            drawRoundRect(
+                color = p.rule,
+                topLeft = Offset(0f, cy - trackH / 2f),
+                size = Size(size.width, trackH),
+                cornerRadius = CornerRadius(trackH / 2f, trackH / 2f),
+            )
+            val activeW = size.width * fraction.coerceIn(0f, 1f)
+            val fillColor = if (active) p.accent else p.border
+            drawRoundRect(
+                color = fillColor,
+                topLeft = Offset(0f, cy - trackH / 2f),
+                size = Size(activeW, trackH),
+                cornerRadius = CornerRadius(trackH / 2f, trackH / 2f),
+            )
+            val r = 10.dp.toPx()
+            drawCircle(
+                color = fillColor,
+                radius = r,
+                center = Offset(activeW.coerceIn(r, (size.width - r).coerceAtLeast(r)), cy),
             )
         }
     }
@@ -171,9 +440,11 @@ fun SettingsSheet(
     settings: SignetUserSettings,
     hasOpenDocument: Boolean,
     activeScrollMode: ScrollMode,
+    coverPageAlone: Boolean,
     versionName: String,
     onSelectThemeMode: (AppThemeMode) -> Unit,
     onSelectScrollMode: (ScrollMode) -> Unit,
+    onSelectCoverPageAlone: (Boolean) -> Unit,
     onSelectKeepScreenOn: (Boolean) -> Unit,
     onChangeManualBrightness: (Float?) -> Unit,
     onSelectExpressiveMotion: (Boolean) -> Unit,
@@ -240,6 +511,35 @@ fun SettingsSheet(
                     isSelected = activeScrollMode == ScrollMode.SINGLE_PAGE,
                     onClick = { onSelectScrollMode(ScrollMode.SINGLE_PAGE) },
                 )
+                SignetChoiceChip(
+                    label = stringResource(R.string.settings_scroll_double),
+                    isSelected = activeScrollMode == ScrollMode.DOUBLE_PAGE_LANDSCAPE,
+                    onClick = { onSelectScrollMode(ScrollMode.DOUBLE_PAGE_LANDSCAPE) },
+                )
+            }
+
+            if (activeScrollMode == ScrollMode.DOUBLE_PAGE_LANDSCAPE) {
+                Spacer(Modifier.height(SignetSpacing.md))
+                BasicText(
+                    text = stringResource(R.string.settings_cover_alone_label),
+                    style = t.section.copy(color = p.text),
+                )
+                Spacer(Modifier.height(SignetSpacing.sm))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(SignetSpacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(SignetSpacing.sm),
+                ) {
+                    SignetChoiceChip(
+                        label = stringResource(R.string.settings_cover_alone_yes),
+                        isSelected = coverPageAlone,
+                        onClick = { onSelectCoverPageAlone(true) },
+                    )
+                    SignetChoiceChip(
+                        label = stringResource(R.string.settings_cover_alone_no),
+                        isSelected = !coverPageAlone,
+                        onClick = { onSelectCoverPageAlone(false) },
+                    )
+                }
             }
 
             Spacer(Modifier.height(SignetSpacing.lg))

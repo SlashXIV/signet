@@ -24,15 +24,18 @@ import androidx.core.net.toUri
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gabrielifrim.signet.core.domain.AppThemeMode
+import com.gabrielifrim.signet.core.domain.ScanEnhancement
 import com.gabrielifrim.signet.core.ui.motion.AmbianceMode
 import com.gabrielifrim.signet.core.ui.theme.SignetTheme
 import com.gabrielifrim.signet.ui.BookmarksSheet
+import com.gabrielifrim.signet.ui.CropSheet
 import com.gabrielifrim.signet.ui.ExternalLinkConfirmSheet
 import com.gabrielifrim.signet.ui.HomeScreen
 import com.gabrielifrim.signet.ui.JumpToPageSheet
 import com.gabrielifrim.signet.ui.OutlineSheet
 import com.gabrielifrim.signet.ui.PageThemesSheet
 import com.gabrielifrim.signet.ui.ReaderScreen
+import com.gabrielifrim.signet.ui.ReflowReaderView
 import com.gabrielifrim.signet.ui.SettingsSheet
 import com.gabrielifrim.signet.ui.ThumbnailsOverlay
 import dagger.hilt.android.AndroidEntryPoint
@@ -67,7 +70,10 @@ class MainActivity : ComponentActivity() {
         }
 
         if (savedInstanceState == null) {
-            handleIncomingIntent(intent)
+            val handledExternal = handleIncomingIntent(intent)
+            if (!handledExternal) {
+                viewModel.restoreTabsOnLaunch(resources.displayMetrics.densityDpi)
+            }
         }
 
         val appVersionName = runCatching {
@@ -79,6 +85,7 @@ class MainActivity : ComponentActivity() {
             val homeTab by viewModel.homeTab.collectAsStateWithLifecycle()
             val recentPositions by viewModel.recentPositions.collectAsStateWithLifecycle()
             val favoritePositions by viewModel.favoritePositions.collectAsStateWithLifecycle()
+            val openTabs by viewModel.openTabs.collectAsStateWithLifecycle()
             val readerState by viewModel.readerState.collectAsStateWithLifecycle()
             val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
             val activeSheet by viewModel.activeSheet.collectAsStateWithLifecycle()
@@ -136,6 +143,7 @@ class MainActivity : ComponentActivity() {
                 BackHandler(
                     enabled = ready?.pendingExternalUrl != null ||
                         activeSheet != ActiveSheet.NONE ||
+                        ready?.reflowEnabled == true ||
                         ready?.search?.isActive == true ||
                         ready?.textSelection != null ||
                         readerState != ReaderUiState.Idle,
@@ -143,11 +151,14 @@ class MainActivity : ComponentActivity() {
                     when {
                         ready?.pendingExternalUrl != null -> viewModel.dismissExternalLink()
                         activeSheet != ActiveSheet.NONE -> viewModel.dismissSheet()
+                        ready?.reflowEnabled == true -> viewModel.toggleReflow()
                         ready?.textSelection != null -> viewModel.setTextSelection(null)
                         ready?.search?.isActive == true -> viewModel.closeSearch()
                         readerState != ReaderUiState.Idle -> viewModel.closeDocumentToHome()
                     }
                 }
+
+                val currentDpi = resources.displayMetrics.densityDpi
 
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (readerState == ReaderUiState.Idle) {
@@ -155,13 +166,15 @@ class MainActivity : ComponentActivity() {
                             activeTab = homeTab,
                             recentPositions = recentPositions,
                             favoritePositions = favoritePositions,
+                            openTabsCount = openTabs.size,
                             showMissingFileNotice = showMissingNotice,
                             onSelectTab = { viewModel.setHomeTab(it) },
                             onOpenPdfClick = { openPdfLauncher.launch(arrayOf("application/pdf")) },
+                            onResumeOpenTabs = { viewModel.resumeOpenTabs(currentDpi) },
                             onOpenRecentClick = { pos ->
                                 viewModel.openUri(
                                     uri = pos.uriString.toUri(),
-                                    dpi = resources.displayMetrics.densityDpi,
+                                    dpi = currentDpi,
                                     takePersistablePermission = false,
                                     fromRecent = true,
                                 )
@@ -184,14 +197,32 @@ class MainActivity : ComponentActivity() {
                             onOpenJumpToPage = { viewModel.openSheet(ActiveSheet.JUMP_TO_PAGE) },
                             onDismiss = { viewModel.dismissSheet() },
                         )
+                    } else if (ready != null && ready.reflowEnabled) {
+                        ReflowReaderView(
+                            documentKey = ready.documentKey,
+                            displayName = ready.displayName,
+                            session = ready.session,
+                            currentPageIndex = ready.currentPageIndex,
+                            pageCount = ready.pageCount,
+                            pageTheme = ready.pageTheme,
+                            reflowFontScalePercent = settings.reflowFontScalePercent,
+                            onChangeReflowScale = { pct -> viewModel.setReflowFontScalePercent(pct) },
+                            onNavigateToPage = { page -> viewModel.navigateToPage(page, recordJumpHistory = false) },
+                            onOpenPageThemes = { viewModel.openSheet(ActiveSheet.PAGE_THEMES) },
+                            onExitReflow = { viewModel.toggleReflow() },
+                        )
                     } else {
                         ReaderScreen(
                             state = readerState,
+                            openTabs = openTabs,
+                            preservePhotosInDark = settings.preservePhotosInDark,
                             tileCache = viewModel.tileCache,
                             thumbnailCache = viewModel.thumbnailDiskCache,
                             bookmarkedPages = bookmarkedPageSet,
                             onBackClick = { viewModel.closeDocumentToHome() },
                             onOpenAnotherPdf = { openPdfLauncher.launch(arrayOf("application/pdf")) },
+                            onSelectTab = { docKey -> viewModel.selectTab(docKey, currentDpi) },
+                            onCloseTab = { docKey -> viewModel.closeTab(docKey, currentDpi) },
                             onSubmitPassword = { pwd -> viewModel.submitPassword(pwd) },
                             onNavigateToPage = { page, record -> viewModel.navigateToPage(page, record) },
                             onPopJumpHistory = { viewModel.popJumpHistory() },
@@ -200,8 +231,10 @@ class MainActivity : ComponentActivity() {
                             },
                             onConsumeRestoredHint = { viewModel.consumeRestoredHint() },
                             onToggleBars = { viewModel.toggleBars() },
-                            onToggleAutoCrop = { viewModel.toggleAutoCrop() },
+                            onOpenCropSheet = { viewModel.openSheet(ActiveSheet.CROP) },
                             onToggleHorizontalLock = { viewModel.toggleHorizontalLock() },
+                            onToggleReflow = { viewModel.toggleReflow() },
+                            onRequestPhotoRegions = { pageIdx -> viewModel.ensurePhotoRegionsLoaded(pageIdx) },
                             onOpenOutline = { viewModel.openSheet(ActiveSheet.OUTLINE) },
                             onOpenBookmarks = { viewModel.openSheet(ActiveSheet.BOOKMARKS) },
                             onOpenThumbnails = { viewModel.openSheet(ActiveSheet.THUMBNAILS) },
@@ -260,14 +293,25 @@ class MainActivity : ComponentActivity() {
                                 onDismiss = { viewModel.dismissSheet() },
                             )
                         }
+                        ActiveSheet.CROP -> if (ready != null) {
+                            CropSheet(
+                                cropMode = ready.cropMode,
+                                manualCrop = ready.evenOddCropState.manualMargins,
+                                onSelectCropMode = { mode -> viewModel.setCropMode(mode) },
+                                onChangeManualCrop = { margins -> viewModel.updateManualCrop(margins) },
+                                onDismiss = { viewModel.dismissSheet() },
+                            )
+                        }
                         ActiveSheet.PAGE_THEMES -> {
                             val currentPageTheme = ready?.pageTheme ?: settings.defaultPageTheme
                             PageThemesSheet(
                                 currentTheme = currentPageTheme,
-                                onSelectTheme = {
-                                    viewModel.setPageTheme(it)
-                                    viewModel.dismissSheet()
-                                },
+                                preservePhotosInDark = settings.preservePhotosInDark,
+                                scanEnhancement = ready?.scanEnhancement ?: ScanEnhancement.DEFAULT,
+                                onSelectTheme = { viewModel.setPageTheme(it) },
+                                onTogglePreservePhotos = { viewModel.setPreservePhotosInDark(it) },
+                                onChangeScanEnhancement = { c, g -> viewModel.updateScanEnhancement(c, g) },
+                                onResetScanEnhancement = { viewModel.resetScanEnhancement() },
                                 onDismiss = { viewModel.dismissSheet() },
                             )
                         }
@@ -276,9 +320,11 @@ class MainActivity : ComponentActivity() {
                                 settings = settings,
                                 hasOpenDocument = ready != null,
                                 activeScrollMode = ready?.scrollMode ?: settings.defaultScrollMode,
+                                coverPageAlone = ready?.coverPageAlone ?: true,
                                 versionName = appVersionName,
                                 onSelectThemeMode = { viewModel.setThemeMode(it) },
                                 onSelectScrollMode = { viewModel.setScrollMode(it) },
+                                onSelectCoverPageAlone = { viewModel.setCoverPageAlone(it) },
                                 onSelectKeepScreenOn = { viewModel.setKeepScreenOn(it) },
                                 onChangeManualBrightness = { viewModel.setManualBrightness(it) },
                                 onSelectExpressiveMotion = { viewModel.setExpressiveMotion(it) },
@@ -337,14 +383,18 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
-    private fun handleIncomingIntent(intent: Intent?) {
+    private fun handleIncomingIntent(intent: Intent?): Boolean {
         if (intent?.action == Intent.ACTION_VIEW) {
-            val uri = intent.data ?: return
+            val uri = intent.data ?: return false
+            // Correction J2 : ne demande la permission persistable que si l'intent l'accorde explicitement
+            val canPersist = (intent.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0
             viewModel.openUri(
                 uri = uri,
                 dpi = resources.displayMetrics.densityDpi,
-                takePersistablePermission = false,
+                takePersistablePermission = canPersist,
             )
+            return true
         }
+        return false
     }
 }
