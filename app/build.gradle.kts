@@ -6,7 +6,7 @@ plugins {
 }
 
 // Version publiée : la SEULE ligne à modifier lors d'une release.
-val signetVersion = "0.3.0"
+val signetVersion = "0.4.0"
 
 android {
     namespace = "com.gabrielifrim.signet"
@@ -58,6 +58,7 @@ dependencies {
     implementation(projects.core.data)
     implementation(projects.core.ui)
     implementation(projects.core.pdfRender)
+    implementation(projects.core.pdfEdit)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
