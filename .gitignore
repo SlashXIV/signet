@@ -42,3 +42,7 @@ desktop.ini
 
 # Journal de la boucle automatique (local)
 .boucle/
+
+# Pilotage local des jalons (hors dépôt)
+PROMPT-*.md
+boucle.py
