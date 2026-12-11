@@ -22,6 +22,8 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -1519,6 +1521,9 @@ private fun OpenTabsInlineRow(
 ) {
     val p = SignetTheme.palette
     val t = SignetTheme.type
+    // Garde l'onglet actif visible à l'ouverture et à chaque bascule.
+    val activeTabRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(activeDocumentKey, tabs.size) { activeTabRequester.bringIntoView() }
     Row(
         modifier = modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(SignetSpacing.xs),
@@ -1528,6 +1533,7 @@ private fun OpenTabsInlineRow(
             val isActive = tab.documentKey == activeDocumentKey
             Row(
                 modifier = Modifier
+                    .then(if (isActive) Modifier.bringIntoViewRequester(activeTabRequester) else Modifier)
                     .heightIn(min = SignetSpacing.minTouch)
                     .widthIn(max = 220.dp)
                     .clip(SignetShapes.chip)

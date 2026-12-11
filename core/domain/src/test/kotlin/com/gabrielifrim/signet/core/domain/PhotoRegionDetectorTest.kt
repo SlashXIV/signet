@@ -33,6 +33,11 @@ class PhotoRegionDetectorTest {
         assertThat(photo.right).isWithin(1f / w).of(170f / w)
         assertThat(photo.top).isWithin(1f / h).of(120f / h)
         assertThat(photo.bottom).isWithin(1f / h).of(220f / h)
+        // Jamais au-delà de la photo : sinon liseré blanc non inversé en Sombre malin.
+        assertThat(photo.left * w).isAtLeast(30f)
+        assertThat(photo.right * w).isAtMost(170f)
+        assertThat(photo.top * h).isAtLeast(120f)
+        assertThat(photo.bottom * h).isAtMost(220f)
     }
 
     @Test

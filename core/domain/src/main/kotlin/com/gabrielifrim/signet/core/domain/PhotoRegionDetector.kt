@@ -159,11 +159,13 @@ object PhotoRegionDetector {
                 expanded++
             }
 
+            // Bords arrondis vers l'intérieur : un pixel d'aperçu de bord mêle photo et papier blanc ;
+            // l'inclure laisserait un liseré blanc non inversé à l'écran.
             val rect = NormalizedRect(
-                left = left.toFloat() / width,
-                top = top.toFloat() / height,
-                right = (right + 1).toFloat() / width,
-                bottom = (bottom + 1).toFloat() / height,
+                left = (left + 1).toFloat() / width,
+                top = (top + 1).toFloat() / height,
+                right = right.toFloat() / width,
+                bottom = bottom.toFloat() / height,
             )
             val area = rect.width * rect.height
             if (area >= minRegionAreaFraction && area <= 0.88f) {
