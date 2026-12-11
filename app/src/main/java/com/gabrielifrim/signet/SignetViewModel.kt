@@ -911,7 +911,7 @@ class SignetViewModel @Inject constructor(
         val sourceUri = resolveToolboxSourceUri(ready)
         val exportsDir = ensureExportsDir()
         val safeBase = PdfToolboxEngine.sanitizeBaseName(ready.displayName)
-        val outFile = File(exportsDir, "${safeBase}_extrait_${System.currentTimeMillis() % 100_000}.pdf")
+        val outFile = File(exportsDir, "${safeBase}_extrait_${System.currentTimeMillis()}.pdf")
         launchToolboxJob {
             when (
                 val res = toolboxEngine.extractPages(
@@ -934,7 +934,7 @@ class SignetViewModel @Inject constructor(
         val sourceUri = resolveToolboxSourceUri(ready)
         val exportsDir = ensureExportsDir()
         val safeBase = PdfToolboxEngine.sanitizeBaseName(ready.displayName)
-        val outFile = File(exportsDir, "${safeBase}_modifie_${System.currentTimeMillis() % 100_000}.pdf")
+        val outFile = File(exportsDir, "${safeBase}_modifie_${System.currentTimeMillis()}.pdf")
         launchToolboxJob {
             when (
                 val res = toolboxEngine.deletePages(
@@ -955,7 +955,7 @@ class SignetViewModel @Inject constructor(
     fun runSplitPages(partsZeroBased: List<List<Int>>) {
         val ready = _readerState.value as? ReaderUiState.Ready ?: return
         val sourceUri = resolveToolboxSourceUri(ready)
-        val exportsDir = File(ensureExportsDir(), "split_${System.currentTimeMillis() % 100_000}").apply { mkdirs() }
+        val exportsDir = File(ensureExportsDir(), "split_${System.currentTimeMillis()}").apply { mkdirs() }
         launchToolboxJob {
             when (
                 val res = toolboxEngine.splitByRanges(
@@ -977,7 +977,7 @@ class SignetViewModel @Inject constructor(
     fun runExportPagesAsImages(pagesZeroBased: List<Int>, format: PageImageFormat) {
         val ready = _readerState.value as? ReaderUiState.Ready ?: return
         val sourceUri = resolveToolboxSourceUri(ready)
-        val exportsDir = File(ensureExportsDir(), "images_${System.currentTimeMillis() % 100_000}").apply { mkdirs() }
+        val exportsDir = File(ensureExportsDir(), "images_${System.currentTimeMillis()}").apply { mkdirs() }
         launchToolboxJob {
             when (
                 val res = toolboxEngine.exportPagesAsImages(
@@ -1001,7 +1001,7 @@ class SignetViewModel @Inject constructor(
         val uris = _pendingImages.value.map { it.uri }
         if (uris.isEmpty()) return
         val exportsDir = ensureExportsDir()
-        val outFile = File(exportsDir, "images_${System.currentTimeMillis() % 100_000}.pdf")
+        val outFile = File(exportsDir, "images_${System.currentTimeMillis()}.pdf")
         launchToolboxJob {
             when (
                 val res = toolboxEngine.imagesToPdf(
