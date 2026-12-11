@@ -3,8 +3,16 @@ package com.gabrielifrim.signet.core.pdfrender
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import com.gabrielifrim.signet.core.domain.CropMargins
+import com.gabrielifrim.signet.core.domain.NormalizedRect
+import com.gabrielifrim.signet.core.domain.OutlineItem
 import com.gabrielifrim.signet.core.domain.PageSizePx
+import com.gabrielifrim.signet.core.domain.PdfLinkInfo
+import com.gabrielifrim.signet.core.domain.SearchMatch
+import com.gabrielifrim.signet.core.domain.TextSelection
+import com.gabrielifrim.signet.core.domain.TileCoord
 import com.gabrielifrim.signet.core.domain.TileRect
+import kotlinx.coroutines.flow.Flow
 import java.io.Closeable
 
 /**
@@ -25,14 +33,24 @@ sealed interface PdfOpenResult {
     data class Error(val message: String, val cause: Throwable? = null) : PdfOpenResult
 }
 
+data class SearchProgress(
+    val scannedPages: Int,
+    val totalPages: Int,
+    val matches: List<SearchMatch>,
+    val isComplete: Boolean,
+)
+
 interface PdfDocumentSession : Closeable {
     val pageCount: Int
 
     /** Taille d'une page en pixels à la densité réelle de l'écran [dpi]. */
     suspend fun getPageSizePx(pageIndex: Int, dpi: Int): PageSizePx
 
+    /** Tailles de toutes les pages du document en une passe native. */
+    suspend fun getAllPageSizesPx(dpi: Int): List<PageSizePx>
+
     /**
-     * Rend une page entière (passe 1 rapide) dans un bitmap [ARGB_8888]
+     * Rend une page entière (passe 1 rapide ou miniature) dans un bitmap [ARGB_8888]
      * sur fond blanc pur #FFFFFF, espace sRGB.
      */
     suspend fun renderFullPage(
@@ -42,17 +60,44 @@ interface PdfDocumentSession : Closeable {
         renderAnnotations: Boolean = true,
     ): Bitmap?
 
-    /**
-     * Rend une tuile [tileRect] (ex. 512 x 512 px) d'une page rasterisée
-     * à la taille cible [fullPageWidthPx] x [fullPageHeightPx].
-     */
-    suspend fun renderTile(
+    /** Rend une miniature sur le descripteur d'arrière-plan (sans bloquer le rendu 144 Hz). */
+    suspend fun renderThumbnail(
         pageIndex: Int,
-        fullPageWidthPx: Int,
-        fullPageHeightPx: Int,
-        tileRect: TileRect,
-        renderAnnotations: Boolean = true,
+        targetWidthPx: Int,
+        targetHeightPx: Int,
     ): Bitmap?
+
+    /**
+     * Rend une tuile [tileRect] et la range TOUJOURS dans [cache] si le rendu natif
+     * arrive à terme, même en cas d'annulation de la coroutine appelante entre-temps.
+     */
+    suspend fun renderTileIntoCache(
+        coord: TileCoord,
+        tileRect: TileRect,
+        cache: TileBitmapCache,
+        renderAnnotations: Boolean = true,
+    ): Boolean
+
+    /** Sommaire hiérarchique embarqué dans le PDF. */
+    suspend fun getOutline(): List<OutlineItem>
+
+    /** Liens internes et externes présents sur [pageIndex] en coordonnées normalisées [0..1]. */
+    suspend fun getPageLinks(pageIndex: Int): List<PdfLinkInfo>
+
+    /** Rectangles de texte normalisés [0..1] (utilisés par le double-tap colonne). */
+    suspend fun getPageTextRects(pageIndex: Int): List<NormalizedRect>
+
+    /** Sélectionne le mot ou segment de ligne sous le point normalisé ([normX], [normY]). */
+    suspend fun selectTextAt(pageIndex: Int, normX: Float, normY: Float): TextSelection?
+
+    /** Rectangles normalisés [0..1] d'une plage de caractères (surlignage recherche). */
+    suspend fun getTextRangeRects(pageIndex: Int, startCharIndex: Int, length: Int): List<NormalizedRect>
+
+    /** Détecte les marges blanches d'une page pour l'auto-crop. */
+    suspend fun detectCropMargins(pageIndex: Int): CropMargins
+
+    /** Recherche plein texte en flux, insensible à la casse et aux accents français. */
+    fun searchStreaming(query: String): Flow<SearchProgress>
 }
 
 data class OpenedPdfSource(
