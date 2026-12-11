@@ -253,7 +253,8 @@ def generate_1000p_pdf(dest: pathlib.Path) -> None:
     item_ids = [pdf.add_obj(b"") for _ in entries]
     for idx, (title, target_page) in enumerate(entries):
         parts = [
-            f"/Title (".encode("ascii") + pdf_escape(title) + b")",
+            # Chaîne texte PDF hors flux de contenu : UTF-16BE avec BOM, pas WinAnsi.
+            b"/Title <FEFF" + title.encode("utf-16-be").hex().upper().encode("ascii") + b">",
             f"/Parent {outlines_id} 0 R".encode("ascii"),
             f"/Dest [{page_ids[target_page]} 0 R /Fit]".encode("ascii"),
         ]
