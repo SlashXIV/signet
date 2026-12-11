@@ -61,6 +61,76 @@ object PdfSystemActions {
         }
     }
 
+    fun shareLocalFile(
+        context: Context,
+        file: File,
+        mimeType: String,
+        chooserTitle: String,
+    ) {
+        if (!file.isFile) return
+        val uri = runCatching {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        }.getOrNull() ?: return
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TITLE, file.name)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            clipData = ClipData.newUri(context.contentResolver, file.name, uri)
+        }
+        runCatching { context.startActivity(Intent.createChooser(send, chooserTitle)) }
+    }
+
+    fun shareLocalFiles(
+        context: Context,
+        files: List<File>,
+        mimeType: String,
+        chooserTitle: String,
+    ) {
+        val valid = files.filter { it.isFile }
+        if (valid.isEmpty()) return
+        if (valid.size == 1) {
+            shareLocalFile(context, valid.first(), mimeType, chooserTitle)
+            return
+        }
+        val uris = ArrayList<Uri>(valid.size)
+        valid.forEach { file ->
+            runCatching {
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            }.getOrNull()?.let { uris += it }
+        }
+        if (uris.isEmpty()) return
+        val send = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = mimeType
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val clip = ClipData.newUri(context.contentResolver, valid.first().name, uris.first())
+            for (i in 1 until uris.size) {
+                clip.addItem(ClipData.Item(uris[i]))
+            }
+            clipData = clip
+        }
+        runCatching { context.startActivity(Intent.createChooser(send, chooserTitle)) }
+    }
+
+    fun copyLocalFileToSafUri(context: Context, sourceFile: File, destUri: Uri): Boolean {
+        if (!sourceFile.isFile) return false
+        return runCatching {
+            FileInputStream(sourceFile).use { input ->
+                context.contentResolver.openOutputStream(destUri)?.use { output ->
+                    input.copyTo(output, bufferSize = 64 * 1024)
+                    output.flush()
+                } ?: return false
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    fun fileProviderUri(context: Context, file: File): Uri? =
+        runCatching {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        }.getOrNull()
+
     fun printPdf(
         context: Context,
         uriString: String,

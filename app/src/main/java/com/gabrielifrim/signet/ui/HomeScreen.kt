@@ -55,6 +55,7 @@ fun HomeScreen(
     showMissingFileNotice: Boolean,
     onSelectTab: (HomeTab) -> Unit,
     onOpenPdfClick: () -> Unit,
+    onOpenImagesToPdfClick: () -> Unit,
     onResumeOpenTabs: () -> Unit,
     onOpenRecentClick: (ReadingPosition) -> Unit,
     onToggleFavorite: (ReadingPosition) -> Unit,
@@ -117,6 +118,14 @@ fun HomeScreen(
             label = stringResource(R.string.home_open_pdf),
             icon = SignetIconKind.FolderOpen,
             onClick = onOpenPdfClick,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Spacer(Modifier.height(SignetSpacing.sm))
+        SignetSecondaryButton(
+            label = stringResource(R.string.home_images_to_pdf),
+            icon = SignetIconKind.ExportImage,
+            onClick = onOpenImagesToPdfClick,
             modifier = Modifier.fillMaxWidth(),
         )
 

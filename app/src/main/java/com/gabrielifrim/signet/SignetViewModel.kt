@@ -1,6 +1,8 @@
 package com.gabrielifrim.signet
 
+import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -25,6 +27,13 @@ import com.gabrielifrim.signet.core.domain.ScrollMode
 import com.gabrielifrim.signet.core.domain.SearchBatchAccumulator
 import com.gabrielifrim.signet.core.domain.SearchMatch
 import com.gabrielifrim.signet.core.domain.TextSelection
+import com.gabrielifrim.signet.core.pdfedit.EditProgress
+import com.gabrielifrim.signet.core.pdfedit.PageImageFormat
+import com.gabrielifrim.signet.core.pdfedit.PageImagesExportOutput
+import com.gabrielifrim.signet.core.pdfedit.PdfEditOutput
+import com.gabrielifrim.signet.core.pdfedit.PdfEditResult
+import com.gabrielifrim.signet.core.pdfedit.PdfSplitOutput
+import com.gabrielifrim.signet.core.pdfedit.PdfToolboxEngine
 import com.gabrielifrim.signet.core.pdfrender.OpenedPdfSource
 import com.gabrielifrim.signet.core.pdfrender.PdfDocumentSession
 import com.gabrielifrim.signet.core.pdfrender.PdfEngine
@@ -32,7 +41,10 @@ import com.gabrielifrim.signet.core.pdfrender.PdfOpenResult
 import com.gabrielifrim.signet.core.pdfrender.PdfSourceOpener
 import com.gabrielifrim.signet.core.pdfrender.ThumbnailDiskCache
 import com.gabrielifrim.signet.core.pdfrender.TileBitmapCache
+import com.gabrielifrim.signet.ui.PendingImageItem
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -57,6 +69,18 @@ enum class ActiveSheet {
     CROP,
     SETTINGS,
     JUMP_TO_PAGE,
+    TOOLBOX,
+    IMAGES_TO_PDF,
+}
+
+sealed interface ToolboxExecutionState {
+    data object Idle : ToolboxExecutionState
+    data class Running(val progress: EditProgress) : ToolboxExecutionState
+    data object Cancelled : ToolboxExecutionState
+    data class Error(val message: String) : ToolboxExecutionState
+    data class PdfReady(val output: PdfEditOutput) : ToolboxExecutionState
+    data class SplitReady(val output: PdfSplitOutput) : ToolboxExecutionState
+    data class ImagesReady(val output: PageImagesExportOutput, val format: PageImageFormat) : ToolboxExecutionState
 }
 
 enum class HomeTab {
@@ -133,7 +157,9 @@ sealed interface ReaderUiState {
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class SignetViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val pdfEngine: PdfEngine,
+    private val toolboxEngine: PdfToolboxEngine,
     private val sourceOpener: PdfSourceOpener,
     private val library: SignetLibraryRepository,
     private val settingsRepo: SignetSettingsRepository,
@@ -169,13 +195,21 @@ class SignetViewModel @Inject constructor(
     private val _homeNoticeMissingFile = MutableStateFlow(false)
     val homeNoticeMissingFile: StateFlow<Boolean> = _homeNoticeMissingFile.asStateFlow()
 
+    private val _toolboxState = MutableStateFlow<ToolboxExecutionState>(ToolboxExecutionState.Idle)
+    val toolboxState: StateFlow<ToolboxExecutionState> = _toolboxState.asStateFlow()
+
+    private val _pendingImages = MutableStateFlow<List<PendingImageItem>>(emptyList())
+    val pendingImages: StateFlow<List<PendingImageItem>> = _pendingImages.asStateFlow()
+
     val tileCache: TileBitmapCache = TileBitmapCache()
 
     private var activeSource: OpenedPdfSource? = null
     private var activeSession: PdfDocumentSession? = null
+    private var activeSessionPassword: String? = null
     private var lastDpi: Int = 320
     private var saveJob: Job? = null
     private var searchJob: Job? = null
+    private var toolboxJob: Job? = null
     private var hasRestoredTabsOnce: Boolean = false
     private val photoScanRequested = HashSet<Int>()
     private var lastNormX: Float = 0f
@@ -308,6 +342,7 @@ class SignetViewModel @Inject constructor(
                 is PdfOpenResult.Success -> {
                     val session = openRes.document
                     activeSession = session
+                    activeSessionPassword = password
                     _activeDocumentKey.value = source.documentKey
                     photoScanRequested.clear()
 
@@ -819,11 +854,218 @@ class SignetViewModel @Inject constructor(
     }
 
     fun openSheet(sheet: ActiveSheet) {
+        if (sheet == ActiveSheet.TOOLBOX || sheet == ActiveSheet.IMAGES_TO_PDF) {
+            _toolboxState.value = ToolboxExecutionState.Idle
+        }
         _activeSheet.value = sheet
     }
 
     fun dismissSheet() {
+        if (_activeSheet.value == ActiveSheet.TOOLBOX || _activeSheet.value == ActiveSheet.IMAGES_TO_PDF) {
+            cancelToolboxJob()
+            _toolboxState.value = ToolboxExecutionState.Idle
+        }
         _activeSheet.value = ActiveSheet.NONE
+    }
+
+    fun openImagesToPdf(initialUris: List<Uri> = emptyList()) {
+        hasRestoredTabsOnce = true
+        _toolboxState.value = ToolboxExecutionState.Idle
+        if (initialUris.isNotEmpty()) {
+            _pendingImages.value = initialUris.map { uri ->
+                PendingImageItem(uri = uri, displayName = queryUriDisplayName(uri))
+            }
+        }
+        _activeSheet.value = ActiveSheet.IMAGES_TO_PDF
+    }
+
+    fun addPendingImages(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val newItems = uris.map { uri ->
+            PendingImageItem(uri = uri, displayName = queryUriDisplayName(uri))
+        }
+        _pendingImages.update { it + newItems }
+    }
+
+    fun movePendingImage(fromIndex: Int, toIndex: Int) {
+        _pendingImages.update { list ->
+            if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) {
+                list
+            } else {
+                val mutable = list.toMutableList()
+                val item = mutable.removeAt(fromIndex)
+                mutable.add(toIndex, item)
+                mutable
+            }
+        }
+    }
+
+    fun removePendingImage(index: Int) {
+        _pendingImages.update { list ->
+            if (index !in list.indices) list else list.toMutableList().apply { removeAt(index) }
+        }
+    }
+
+    fun runExtractPages(pagesZeroBased: List<Int>) {
+        val ready = _readerState.value as? ReaderUiState.Ready ?: return
+        val sourceUri = resolveToolboxSourceUri(ready)
+        val exportsDir = ensureExportsDir()
+        val safeBase = PdfToolboxEngine.sanitizeBaseName(ready.displayName)
+        val outFile = File(exportsDir, "${safeBase}_extrait_${System.currentTimeMillis() % 100_000}.pdf")
+        launchToolboxJob {
+            when (
+                val res = toolboxEngine.extractPages(
+                    sourceUri = sourceUri,
+                    pagesToKeepZeroBased = pagesZeroBased.toSet(),
+                    outputFile = outFile,
+                    password = activeSessionPassword,
+                    onProgress = { prog -> _toolboxState.value = ToolboxExecutionState.Running(prog) },
+                )
+            ) {
+                is PdfEditResult.Success -> _toolboxState.value = ToolboxExecutionState.PdfReady(res.value)
+                PdfEditResult.Cancelled -> _toolboxState.value = ToolboxExecutionState.Cancelled
+                is PdfEditResult.Failure -> _toolboxState.value = ToolboxExecutionState.Error(res.message)
+            }
+        }
+    }
+
+    fun runDeletePages(pagesZeroBased: List<Int>) {
+        val ready = _readerState.value as? ReaderUiState.Ready ?: return
+        val sourceUri = resolveToolboxSourceUri(ready)
+        val exportsDir = ensureExportsDir()
+        val safeBase = PdfToolboxEngine.sanitizeBaseName(ready.displayName)
+        val outFile = File(exportsDir, "${safeBase}_modifie_${System.currentTimeMillis() % 100_000}.pdf")
+        launchToolboxJob {
+            when (
+                val res = toolboxEngine.deletePages(
+                    sourceUri = sourceUri,
+                    pagesToDeleteZeroBased = pagesZeroBased.toSet(),
+                    outputFile = outFile,
+                    password = activeSessionPassword,
+                    onProgress = { prog -> _toolboxState.value = ToolboxExecutionState.Running(prog) },
+                )
+            ) {
+                is PdfEditResult.Success -> _toolboxState.value = ToolboxExecutionState.PdfReady(res.value)
+                PdfEditResult.Cancelled -> _toolboxState.value = ToolboxExecutionState.Cancelled
+                is PdfEditResult.Failure -> _toolboxState.value = ToolboxExecutionState.Error(res.message)
+            }
+        }
+    }
+
+    fun runSplitPages(partsZeroBased: List<List<Int>>) {
+        val ready = _readerState.value as? ReaderUiState.Ready ?: return
+        val sourceUri = resolveToolboxSourceUri(ready)
+        val exportsDir = File(ensureExportsDir(), "split_${System.currentTimeMillis() % 100_000}").apply { mkdirs() }
+        launchToolboxJob {
+            when (
+                val res = toolboxEngine.splitByRanges(
+                    sourceUri = sourceUri,
+                    partsZeroBased = partsZeroBased,
+                    outputDir = exportsDir,
+                    baseName = ready.displayName,
+                    password = activeSessionPassword,
+                    onProgress = { prog -> _toolboxState.value = ToolboxExecutionState.Running(prog) },
+                )
+            ) {
+                is PdfEditResult.Success -> _toolboxState.value = ToolboxExecutionState.SplitReady(res.value)
+                PdfEditResult.Cancelled -> _toolboxState.value = ToolboxExecutionState.Cancelled
+                is PdfEditResult.Failure -> _toolboxState.value = ToolboxExecutionState.Error(res.message)
+            }
+        }
+    }
+
+    fun runExportPagesAsImages(pagesZeroBased: List<Int>, format: PageImageFormat) {
+        val ready = _readerState.value as? ReaderUiState.Ready ?: return
+        val sourceUri = resolveToolboxSourceUri(ready)
+        val exportsDir = File(ensureExportsDir(), "images_${System.currentTimeMillis() % 100_000}").apply { mkdirs() }
+        launchToolboxJob {
+            when (
+                val res = toolboxEngine.exportPagesAsImages(
+                    sourceUri = sourceUri,
+                    pagesZeroBased = pagesZeroBased,
+                    format = format,
+                    outputDir = exportsDir,
+                    baseName = ready.displayName,
+                    password = activeSessionPassword,
+                    onProgress = { prog -> _toolboxState.value = ToolboxExecutionState.Running(prog) },
+                )
+            ) {
+                is PdfEditResult.Success -> _toolboxState.value = ToolboxExecutionState.ImagesReady(res.value, format)
+                PdfEditResult.Cancelled -> _toolboxState.value = ToolboxExecutionState.Cancelled
+                is PdfEditResult.Failure -> _toolboxState.value = ToolboxExecutionState.Error(res.message)
+            }
+        }
+    }
+
+    fun runCreatePdfFromImages() {
+        val uris = _pendingImages.value.map { it.uri }
+        if (uris.isEmpty()) return
+        val exportsDir = ensureExportsDir()
+        val outFile = File(exportsDir, "images_${System.currentTimeMillis() % 100_000}.pdf")
+        launchToolboxJob {
+            when (
+                val res = toolboxEngine.imagesToPdf(
+                    imageUris = uris,
+                    outputFile = outFile,
+                    onProgress = { prog -> _toolboxState.value = ToolboxExecutionState.Running(prog) },
+                )
+            ) {
+                is PdfEditResult.Success -> _toolboxState.value = ToolboxExecutionState.PdfReady(res.value)
+                PdfEditResult.Cancelled -> _toolboxState.value = ToolboxExecutionState.Cancelled
+                is PdfEditResult.Failure -> _toolboxState.value = ToolboxExecutionState.Error(res.message)
+            }
+        }
+    }
+
+    fun cancelToolboxJob() {
+        toolboxJob?.cancel()
+        toolboxJob = null
+        if (_toolboxState.value is ToolboxExecutionState.Running) {
+            _toolboxState.value = ToolboxExecutionState.Cancelled
+        }
+    }
+
+    fun openExportedPdf(file: File, dpi: Int) {
+        _activeSheet.value = ActiveSheet.NONE
+        _toolboxState.value = ToolboxExecutionState.Idle
+        openUri(
+            uri = Uri.fromFile(file),
+            dpi = dpi,
+            takePersistablePermission = false,
+            fromRecent = false,
+        )
+    }
+
+    private fun launchToolboxJob(block: suspend () -> Unit) {
+        toolboxJob?.cancel()
+        _toolboxState.value = ToolboxExecutionState.Running(EditProgress(0, 1))
+        toolboxJob = viewModelScope.launch { block() }
+    }
+
+    private fun ensureExportsDir(): File =
+        File(appContext.filesDir, "exports").apply { mkdirs() }
+
+    private fun resolveToolboxSourceUri(ready: ReaderUiState.Ready): Uri {
+        val temp = ready.tempFilePath
+        if (!temp.isNullOrBlank()) {
+            val f = File(temp)
+            if (f.isFile) return Uri.fromFile(f)
+        }
+        return ready.uriString.toUri()
+    }
+
+    private fun queryUriDisplayName(uri: Uri): String {
+        val queried = runCatching {
+            appContext.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) c.getString(idx) else null
+                } else {
+                    null
+                }
+            }
+        }.getOrNull()
+        return OpenedPdfSource.safeDisplayName(uri, queried)
     }
 
     fun closeDocumentToHome() {
@@ -910,6 +1152,8 @@ class SignetViewModel @Inject constructor(
 
     private fun closeCurrentDocument() {
         searchJob?.cancel()
+        toolboxJob?.cancel()
+        activeSessionPassword = null
         photoScanRequested.clear()
         tileCache.clear()
         runCatching { activeSession?.close() }

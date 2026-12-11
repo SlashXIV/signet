@@ -3,6 +3,7 @@
     <string name="app_name">Signet</string>
     <string name="home_subtitle">L’établi de lecture PDF, hors ligne</string>
     <string name="home_open_pdf">Ouvrir un PDF</string>
+    <string name="home_images_to_pdf">Images → PDF</string>
     <string name="home_tab_recents">Récents</string>
     <string name="home_tab_favorites">Favoris</string>
     <string name="home_recent_section">Lectures récentes</string>
@@ -51,6 +52,7 @@
     <string name="reader_scrubber_preview">Page %1$d</string>
     <string name="reader_share">Partager le PDF</string>
     <string name="reader_print">Imprimer le PDF</string>
+    <string name="reader_toolbox">Boîte à outils PDF</string>
     <string name="reader_jump_to_page">Aller à…</string>
     <string name="reader_jump_title">Aller à la page</string>
     <string name="reader_jump_hint">Numéro de page (1 à %1$d)</string>
@@ -181,4 +183,69 @@
     <string name="settings_haptics_on">Activés</string>
     <string name="settings_haptics_off">Désactivés</string>
     <string name="settings_about_footer">Signet %1$s · Rendu PDFium par tuiles · Hors ligne</string>
+
+    <string name="toolbox_title">Boîte à outils PDF</string>
+    <string name="toolbox_back">Fermer la boîte à outils</string>
+    <string name="toolbox_doc_subtitle" tools:ignore="PluralsCandidate">%1$s · %2$d pages</string>
+    <string name="toolbox_atomic_notice">Le PDF d’origine n’est jamais modifié. Écriture atomique sur copie, annulable à tout moment.</string>
+    <string name="toolbox_tab_extract">Extraire</string>
+    <string name="toolbox_tab_delete">Supprimer</string>
+    <string name="toolbox_tab_split">Découper</string>
+    <string name="toolbox_tab_export_images">Images</string>
+    <string name="toolbox_range_label_extract">Pages à extraire (ex.\u202F: 140–145 ou 1, 3, 5–8)</string>
+    <string name="toolbox_range_label_delete">Pages à supprimer sur une copie (ex.\u202F: 2 ou 4–6)</string>
+    <string name="toolbox_range_label_split">Plages séparées par «\u00A0;\u00A0» (ex.\u202F: 1–50\u202F; 51–100)</string>
+    <string name="toolbox_range_label_export">Pages à exporter en images (ex.\u202F: 1–3)</string>
+    <string name="toolbox_range_hint">Ex.\u202F: 140–145</string>
+    <string name="toolbox_format_label">Format d’image</string>
+    <string name="toolbox_format_webp">WebP</string>
+    <string name="toolbox_format_png">PNG</string>
+    <string name="toolbox_action_extract">Extraire vers un nouveau PDF</string>
+    <string name="toolbox_action_delete">Créer une copie sans ces pages</string>
+    <string name="toolbox_action_split">Découper en fichiers PDF</string>
+    <string name="toolbox_action_export">Exporter les pages</string>
+    <string name="toolbox_cancel_job">Annuler l’opération</string>
+    <string name="toolbox_running">Traitement atomique en cours… %1$d\u202F%%</string>
+    <string name="toolbox_cancelled">Opération annulée. Aucun fichier temporaire conservé.</string>
+    <string name="toolbox_error_empty">Saisissez au moins un numéro de page.</string>
+    <string name="toolbox_error_syntax">Syntaxe invalide. Utilisez des virgules et des tirets (ex.\u202F: 1, 3, 5–8).</string>
+    <string name="toolbox_error_bounds">Numéro de page hors limites (1 à %1$d).</string>
+    <string name="toolbox_error_reversed">La page de début doit précéder la page de fin.</string>
+    <string name="toolbox_error_all_deleted">Un document PDF doit conserver au moins une page.</string>
+    <string name="toolbox_open_result">Ouvrir dans Signet</string>
+    <string name="toolbox_save_as">Enregistrer sous…</string>
+    <string name="toolbox_share_result">Partager</string>
+    <string name="toolbox_saved_toast">Fichier enregistré</string>
+    <plurals name="toolbox_result_pdf_meta">
+        <item quantity="one">%1$d page · %2$s</item>
+        <item quantity="other">%1$d pages · %2$s</item>
+    </plurals>
+    <plurals name="toolbox_result_split_summary">
+        <item quantity="one">%1$d fichier PDF créé</item>
+        <item quantity="other">%1$d fichiers PDF créés</item>
+    </plurals>
+    <plurals name="toolbox_result_images_summary">
+        <item quantity="one">%1$d image exportée · %2$s</item>
+        <item quantity="other">%1$d images exportées · %2$s</item>
+    </plurals>
+    <plurals name="toolbox_selection_preview">
+        <item quantity="one">%1$d page sélectionnée (%2$s)</item>
+        <item quantity="other">%1$d pages sélectionnées (%2$s)</item>
+    </plurals>
+    <plurals name="toolbox_split_preview">
+        <item quantity="one">%1$d fichier à créer</item>
+        <item quantity="other">%1$d fichiers à créer</item>
+    </plurals>
+
+    <string name="images_to_pdf_title">Images → PDF</string>
+    <string name="images_to_pdf_subtitle" formatted="false">Assemblez des images locales en un document PDF propre, 100\u202F% hors ligne.</string>
+    <string name="images_to_pdf_add">Ajouter des images</string>
+    <string name="images_to_pdf_empty">Aucune image sélectionnée. Ajoutez des photos ou partagez-les depuis Aves.</string>
+    <string name="images_to_pdf_move_up">Monter l’image %1$s</string>
+    <string name="images_to_pdf_move_down">Descendre l’image %1$s</string>
+    <string name="images_to_pdf_remove">Retirer l’image %1$s</string>
+    <plurals name="images_to_pdf_create">
+        <item quantity="one">Créer le PDF (%1$d image)</item>
+        <item quantity="other">Créer le PDF (%1$d images)</item>
+    </plurals>
 </resources>

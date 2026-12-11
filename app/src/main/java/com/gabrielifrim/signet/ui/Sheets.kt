@@ -47,6 +47,7 @@ import com.gabrielifrim.signet.core.domain.ScrollMode
 import com.gabrielifrim.signet.core.ui.component.SignetBottomSheet
 import com.gabrielifrim.signet.core.ui.component.SignetChoiceChip
 import com.gabrielifrim.signet.core.ui.component.SignetIconKind
+import com.gabrielifrim.signet.core.ui.component.SignetPrimaryButton
 import com.gabrielifrim.signet.core.ui.component.SignetSecondaryButton
 import com.gabrielifrim.signet.core.ui.theme.SignetShapes
 import com.gabrielifrim.signet.core.ui.theme.SignetSpacing
@@ -449,6 +450,7 @@ fun SettingsSheet(
     onChangeManualBrightness: (Float?) -> Unit,
     onSelectExpressiveMotion: (Boolean) -> Unit,
     onSelectHaptics: (Boolean) -> Unit,
+    onOpenToolbox: () -> Unit,
     onSharePdf: () -> Unit,
     onPrintPdf: () -> Unit,
     onDismiss: () -> Unit,
@@ -466,6 +468,16 @@ fun SettingsSheet(
                 BasicText(
                     text = stringResource(R.string.settings_document_actions_label),
                     style = t.section.copy(color = p.text),
+                )
+                Spacer(Modifier.height(SignetSpacing.sm))
+                SignetPrimaryButton(
+                    label = stringResource(R.string.reader_toolbox),
+                    icon = SignetIconKind.Tools,
+                    onClick = {
+                        onDismiss()
+                        onOpenToolbox()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(SignetSpacing.sm))
                 FlowRow(

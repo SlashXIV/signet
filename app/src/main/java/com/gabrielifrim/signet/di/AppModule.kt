@@ -1,6 +1,7 @@
 package com.gabrielifrim.signet.di
 
 import android.content.Context
+import com.gabrielifrim.signet.core.pdfedit.PdfToolboxEngine
 import com.gabrielifrim.signet.core.pdfrender.PdfEngine
 import com.gabrielifrim.signet.core.pdfrender.PdfSourceOpener
 import com.gabrielifrim.signet.core.pdfrender.PdfiumEngine
@@ -30,4 +31,9 @@ object AppModule {
     @Singleton
     fun provideThumbnailDiskCache(@ApplicationContext context: Context): ThumbnailDiskCache =
         ThumbnailDiskCache(context)
+
+    @Provides
+    @Singleton
+    fun providePdfToolboxEngine(@ApplicationContext context: Context): PdfToolboxEngine =
+        PdfToolboxEngine(context)
 }

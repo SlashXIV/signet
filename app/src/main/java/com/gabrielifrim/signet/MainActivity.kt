@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.core.content.IntentCompat
 import androidx.core.net.toUri
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,19 +32,23 @@ import com.gabrielifrim.signet.ui.BookmarksSheet
 import com.gabrielifrim.signet.ui.CropSheet
 import com.gabrielifrim.signet.ui.ExternalLinkConfirmSheet
 import com.gabrielifrim.signet.ui.HomeScreen
+import com.gabrielifrim.signet.ui.ImagesToPdfScreen
 import com.gabrielifrim.signet.ui.JumpToPageSheet
 import com.gabrielifrim.signet.ui.OutlineSheet
 import com.gabrielifrim.signet.ui.PageThemesSheet
+import com.gabrielifrim.signet.ui.PdfToolboxScreen
 import com.gabrielifrim.signet.ui.ReaderScreen
 import com.gabrielifrim.signet.ui.ReflowReaderView
 import com.gabrielifrim.signet.ui.SettingsSheet
 import com.gabrielifrim.signet.ui.ThumbnailsOverlay
 import dagger.hilt.android.AndroidEntryPoint
+import java.io.File
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     private val viewModel: SignetViewModel by viewModels()
+    private var pendingSaveAsFile: File? = null
 
     private val openPdfLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -54,6 +59,27 @@ class MainActivity : ComponentActivity() {
                 dpi = resources.displayMetrics.densityDpi,
                 takePersistablePermission = true,
             )
+        }
+    }
+
+    private val openImagesLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            viewModel.addPendingImages(uris)
+        }
+    }
+
+    private val savePdfAsLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf"),
+    ) { destUri: Uri? ->
+        val src = pendingSaveAsFile
+        pendingSaveAsFile = null
+        if (destUri != null && src != null) {
+            val ok = PdfSystemActions.copyLocalFileToSafUri(this, src, destUri)
+            if (ok) {
+                Toast.makeText(this, getString(R.string.toolbox_saved_toast), Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -90,6 +116,8 @@ class MainActivity : ComponentActivity() {
             val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
             val activeSheet by viewModel.activeSheet.collectAsStateWithLifecycle()
             val showMissingNotice by viewModel.homeNoticeMissingFile.collectAsStateWithLifecycle()
+            val toolboxState by viewModel.toolboxState.collectAsStateWithLifecycle()
+            val pendingImages by viewModel.pendingImages.collectAsStateWithLifecycle()
 
             val isDark = when (settings.themeMode) {
                 AppThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -161,7 +189,66 @@ class MainActivity : ComponentActivity() {
                 val currentDpi = resources.displayMetrics.densityDpi
 
                 Box(modifier = Modifier.fillMaxSize()) {
-                    if (readerState == ReaderUiState.Idle) {
+                    if (activeSheet == ActiveSheet.IMAGES_TO_PDF) {
+                        ImagesToPdfScreen(
+                            items = pendingImages,
+                            executionState = toolboxState,
+                            onAddImagesClick = { openImagesLauncher.launch(arrayOf("image/*")) },
+                            onMoveUp = { idx -> viewModel.movePendingImage(idx, idx - 1) },
+                            onMoveDown = { idx -> viewModel.movePendingImage(idx, idx + 1) },
+                            onRemove = { idx -> viewModel.removePendingImage(idx) },
+                            onCreatePdf = { viewModel.runCreatePdfFromImages() },
+                            onCancelRunning = { viewModel.cancelToolboxJob() },
+                            onOpenResultPdf = { file -> viewModel.openExportedPdf(file, currentDpi) },
+                            onSaveResultPdfAs = { file ->
+                                pendingSaveAsFile = file
+                                savePdfAsLauncher.launch(file.name)
+                            },
+                            onShareResultPdf = { file ->
+                                PdfSystemActions.shareLocalFile(
+                                    context = this@MainActivity,
+                                    file = file,
+                                    mimeType = "application/pdf",
+                                    chooserTitle = getString(R.string.reader_share),
+                                )
+                            },
+                            onBack = { viewModel.dismissSheet() },
+                        )
+                    } else if (activeSheet == ActiveSheet.TOOLBOX && ready != null) {
+                        PdfToolboxScreen(
+                            displayName = ready.displayName,
+                            pageCount = ready.pageCount,
+                            currentPageIndex = ready.currentPageIndex,
+                            executionState = toolboxState,
+                            onRunExtract = { pages -> viewModel.runExtractPages(pages) },
+                            onRunDelete = { pages -> viewModel.runDeletePages(pages) },
+                            onRunSplit = { parts -> viewModel.runSplitPages(parts) },
+                            onRunExportImages = { pages, fmt -> viewModel.runExportPagesAsImages(pages, fmt) },
+                            onCancelRunning = { viewModel.cancelToolboxJob() },
+                            onOpenResultPdf = { file -> viewModel.openExportedPdf(file, currentDpi) },
+                            onSaveResultPdfAs = { file ->
+                                pendingSaveAsFile = file
+                                savePdfAsLauncher.launch(file.name)
+                            },
+                            onShareResultPdf = { file ->
+                                PdfSystemActions.shareLocalFile(
+                                    context = this@MainActivity,
+                                    file = file,
+                                    mimeType = "application/pdf",
+                                    chooserTitle = getString(R.string.reader_share),
+                                )
+                            },
+                            onShareResultImages = { files, fmt ->
+                                PdfSystemActions.shareLocalFiles(
+                                    context = this@MainActivity,
+                                    files = files,
+                                    mimeType = fmt.mimeType,
+                                    chooserTitle = getString(R.string.toolbox_share_result),
+                                )
+                            },
+                            onBack = { viewModel.dismissSheet() },
+                        )
+                    } else if (readerState == ReaderUiState.Idle) {
                         HomeScreen(
                             activeTab = homeTab,
                             recentPositions = recentPositions,
@@ -170,6 +257,7 @@ class MainActivity : ComponentActivity() {
                             showMissingFileNotice = showMissingNotice,
                             onSelectTab = { viewModel.setHomeTab(it) },
                             onOpenPdfClick = { openPdfLauncher.launch(arrayOf("application/pdf")) },
+                            onOpenImagesToPdfClick = { viewModel.openImagesToPdf() },
                             onResumeOpenTabs = { viewModel.resumeOpenTabs(currentDpi) },
                             onOpenRecentClick = { pos ->
                                 viewModel.openUri(
@@ -264,7 +352,11 @@ class MainActivity : ComponentActivity() {
 
                     // Feuilles et écrans superposés
                     when (activeSheet) {
-                        ActiveSheet.NONE -> Unit
+                        ActiveSheet.NONE,
+                        ActiveSheet.THUMBNAILS,
+                        ActiveSheet.TOOLBOX,
+                        ActiveSheet.IMAGES_TO_PDF,
+                        -> Unit
                         ActiveSheet.OUTLINE -> if (ready != null) {
                             OutlineSheet(
                                 outline = ready.outline,
@@ -284,7 +376,6 @@ class MainActivity : ComponentActivity() {
                                 onDismiss = { viewModel.dismissSheet() },
                             )
                         }
-                        ActiveSheet.THUMBNAILS -> Unit
                         ActiveSheet.JUMP_TO_PAGE -> if (ready != null) {
                             JumpToPageSheet(
                                 currentPageIndex = ready.currentPageIndex,
@@ -329,6 +420,7 @@ class MainActivity : ComponentActivity() {
                                 onChangeManualBrightness = { viewModel.setManualBrightness(it) },
                                 onSelectExpressiveMotion = { viewModel.setExpressiveMotion(it) },
                                 onSelectHaptics = { viewModel.setHapticsEnabled(it) },
+                                onOpenToolbox = { viewModel.openSheet(ActiveSheet.TOOLBOX) },
                                 onSharePdf = {
                                     if (ready != null) {
                                         PdfSystemActions.sharePdf(
@@ -384,17 +476,35 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?): Boolean {
-        if (intent?.action == Intent.ACTION_VIEW) {
-            val uri = intent.data ?: return false
-            // Correction J2 : ne demande la permission persistable que si l'intent l'accorde explicitement
-            val canPersist = (intent.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0
-            viewModel.openUri(
-                uri = uri,
-                dpi = resources.displayMetrics.densityDpi,
-                takePersistablePermission = canPersist,
-            )
-            return true
+        when (intent?.action) {
+            Intent.ACTION_VIEW -> {
+                val uri = intent.data ?: return false
+                val canPersist = (intent.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0
+                viewModel.openUri(
+                    uri = uri,
+                    dpi = resources.displayMetrics.densityDpi,
+                    takePersistablePermission = canPersist,
+                )
+                return true
+            }
+            Intent.ACTION_SEND -> {
+                val mime = intent.type.orEmpty()
+                if (!mime.startsWith("image/")) return false
+                val streamUri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                    ?: return false
+                viewModel.openImagesToPdf(listOf(streamUri))
+                return true
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val mime = intent.type.orEmpty()
+                if (!mime.startsWith("image/")) return false
+                val uris = IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                    .orEmpty()
+                if (uris.isEmpty()) return false
+                viewModel.openImagesToPdf(uris)
+                return true
+            }
+            else -> return false
         }
-        return false
     }
 }
